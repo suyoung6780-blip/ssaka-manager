@@ -15,6 +15,7 @@ import { mountEasy } from '../easyJournal.js'; // 휴대폰 쉬운 쓰기 // 시
 import { sleepMin, sleepOf, fmtSleep, sleepLong, SHORT_SLEEP } from '../sleep.js';
 import * as GL from '../proto/goalLog.js';
 import { AGE_GROUPS } from './team.js';
+import { logError } from '../errlog.js';
 
 // ───────── 프로필 ─────────
 export function profile(el) {
@@ -219,17 +220,23 @@ export async function daily(el, _p, date0) {
   const jcol = privJ ? collection(db, 'users', state.user.uid, 'journal') : collection(db, ...base);
   const jdoc = (d) => (privJ ? doc(jcol, d) : doc(db, ...base, `${state.user.uid}_${d}`));
   const glOn = hasFeature('proto3');
+  // 하나가 막혀도(권한 · 연결) 화면은 열리게: 내 일지만 꼭 필요하고, 나머지(코치님 훈련 안내 · 경기 · 일정 · 지난 일지)는 빈 채로
+  // 막힌 것은 이름을 붙여 운영자 오류 기록에 남김 (어떤 아이 · 무엇이 막혔는지)
+  const softErr = [];
+  const NONE = { docs: [] };
+  const soft = (p, label, empty = NONE) => p.catch((e) => { softErr.push(`${label}: ${e?.code || e?.message || e}`); return empty; });
   const [cur, hist, ps, programs, allPlans, ms, sc, mem, spaceLog] = await Promise.all([
-    getDoc(jdoc(date)),
-    getDocs(privJ ? query(jcol, orderBy('date', 'desc'), limit(60)) : query(jcol, where('uid', '==', state.user.uid), orderBy('date', 'desc'), limit(60))),
-    getDocs(query(collection(db, 'teams', tid, 'posts'), where('type', '==', 'daily'), where('date', '==', date))),
-    loadPrograms(),
-    getDocs(query(collection(db, 'teams', tid, 'posts'), where('type', '==', 'daily'), orderBy('date', 'desc'), limit(120))),
-    getDocs(query(collection(db, 'teams', tid, 'matches'), where('date', '==', date))),
-    getDocs(query(collection(db, 'teams', tid, 'posts'), where('type', '==', 'schedule'), where('date', '==', date))),
+    getDoc(jdoc(date)).catch((e) => { logError('daily-read', e, { info: `내 일지 ${privJ ? '개인' : '팀'} ${date}` }); throw e; }),
+    soft(getDocs(privJ ? query(jcol, orderBy('date', 'desc'), limit(60)) : query(jcol, where('uid', '==', state.user.uid), orderBy('date', 'desc'), limit(60))), '지난 일지'),
+    soft(getDocs(query(collection(db, 'teams', tid, 'posts'), where('type', '==', 'daily'), where('date', '==', date))), '오늘 훈련 안내'),
+    soft(loadPrograms(), '훈련 프로그램', []),
+    soft(getDocs(query(collection(db, 'teams', tid, 'posts'), where('type', '==', 'daily'), orderBy('date', 'desc'), limit(120))), '훈련일 목록'),
+    soft(getDocs(query(collection(db, 'teams', tid, 'matches'), where('date', '==', date))), '오늘 경기'),
+    soft(getDocs(query(collection(db, 'teams', tid, 'posts'), where('type', '==', 'schedule'), where('date', '==', date))), '오늘 일정'),
     glOn ? getDocs(collection(db, 'teams', tid, 'members')).catch(() => null) : null,
     privJ ? getDoc(doc(db, ...base, `${state.user.uid}_${date}`)).catch(() => null) : null, // 보호자 한마디 · 확인 표시
   ]);
+  if (softErr.length) logError('daily-read', new Error(softErr[0]), { info: `${privJ ? '개인 공간' : '팀'} · ${state.member?.role || '?'} · 승인 ${state.member?.approved} · ${softErr.join(' / ')}` });
   const mates = mem ? mem.docs.map((d) => ({ id: d.id, ...d.data() })).filter((m) => m.role === 'player' && m.approved !== false).sort((a, b) => (+a.number || 99) - (+b.number || 99)) : [];
   const l = { ...(cur.data() || {}), ...(spaceLog?.exists() ? Object.fromEntries(['checked', 'coachComment', 'checkedBy', 'checkedAt', 'answers'].map((k) => [k, spaceLog.data()[k]]).filter(([, v]) => v !== undefined)) : {}) };
   const myLogs = hist.docs.map((d) => d.data());

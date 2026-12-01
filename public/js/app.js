@@ -1,6 +1,7 @@
 import { PRIVACY, isConfigured, FREE_MODE, ALL_PLANS } from './config.js';
 import { installButton, bindInstall } from './install.js';
 import { attachHelp } from './help.js';
+import { logError } from './errlog.js';
 import { versionLabel, CHANGELOG, VERSION } from './version.js';
 import { privacyNotice } from './pages/privacy.js';
 import { seasonPopup, gradPopup } from './proto/season.js';
@@ -258,7 +259,10 @@ async function route() {
   } catch (e) {
     console.error(e);
     if (isQuota(e)) { quotaNotice(); view.innerHTML = `<div class="empty">${isAdmin() ? 'Firebase 무료 사용량이 다 차서 불러올 수 없어요 (맨 위 안내 참고).' : '지금 연결이 원활하지 않아요.<br><small>잠시 후 다시 시도해 주세요.</small>'}</div>`; }
-    else view.innerHTML = `<div class="empty">페이지를 불러오지 못했습니다.<br><small>${esc(e.message)}</small></div>`;
+    else {
+      view.innerHTML = `<div class="empty">페이지를 불러오지 못했습니다.<br><small>${esc(e.message)}</small></div>`;
+      logError('page', e, { info: `${path} · ${innerWidth}px · ${String(e?.stack || '').split('\n').slice(0, 3).join(' | ')}` }); // 운영자 오류 기록에 남김 (어느 화면 · 어느 줄)
+    }
   }
   window.scrollTo(0, 0);
 }
