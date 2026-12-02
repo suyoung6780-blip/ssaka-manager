@@ -5282,16 +5282,7 @@ html:has(.modal-wrap) body { overflow: hidden; }
   .vj-clip { grid-template-columns: 26px minmax(0, 1fr); }
   .vj-clip .vj-body { grid-column: 1 / -1; }
 }
-/* 경기 노트 · 펜 모드: 넓은 공책 칸 (태블릿 손글씨 → 글자) */
 .mn-btns { display: flex; gap: 6px; align-items: end; }
-.mn-penbtn { min-width: 56px; }
-.mn-penbtn[aria-pressed="true"] { background: #39e75f; color: #0b0d0c; border-color: #39e75f; }
-.mn-input.pen { grid-template-columns: minmax(0, 1fr); }
-.mn-input.pen .mn-btns { justify-content: flex-end; }
-.mn-input.pen .mn-btns .btn { min-height: 52px; min-width: 96px; }
-.mn-input.pen textarea { min-height: 38vh; font-size: 22px; line-height: 44px; padding: 6px 14px; resize: vertical;
-  background-image: linear-gradient(transparent 43px, rgba(255,255,255,.09) 43px, rgba(255,255,255,.09) 44px); background-size: 100% 44px; background-attachment: local; }
-.mn-penhelp { grid-column: 1 / -1; margin: 0; line-height: 1.5; }
 /* 첫 화면 디자인 고르기 (영상 묶기 · 편집기) */
 .tc-pick { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
 .tc-pick button { padding: 4px; border: 2px solid var(--line2); border-radius: 10px; background: var(--surface); color: var(--text); display: grid; gap: 4px; font-size: 12px; font-weight: 700; }
@@ -5723,3 +5714,41 @@ html:has(.studio.st-full) .modal-wrap, html:has(.studio.st-phone) .modal-wrap, h
 .pad-lazy { display: flex; flex-direction: column; gap: 8px; padding: 16px; border: 1.5px dashed var(--line2); border-radius: var(--r); background: var(--surface); }
 .pad-lazy p { margin: 0 0 4px; color: var(--sub); font-size: 13.5px; }
 .pad-lazy .btn { min-height: 52px; font-size: 16px; justify-content: center; }
+
+/* 경기 날 '경기 시간': 직접 못 씀 (뛴 시간 합계가 저절로) — 눈에 보이게 */
+.wellness-fields input[name=trainMin][readonly] { background: var(--surface2); color: var(--sub); border-style: dashed; cursor: pointer; }
+.tmin-note { display: block; margin-top: 4px; font-size: 12px; font-weight: 500; color: var(--pri); line-height: 1.4; }
+.ez .wellness-fields label:has(> input[name=trainMin][readonly]) { display: none; }
+/* 체험 띠: 폭 360 이하 휴대폰(갤럭시 · 폴드 바깥)에서 옆으로 넘치지 않게 — 버튼은 줄이고 링크는 줄바꿈 */
+@media (max-width: 380px) {
+  .demo-bar { flex-wrap: wrap; row-gap: 4px; }
+  .demo-bar a:not(.btn) { margin-left: 0; font-size: 11.5px; }
+  .demo-bar .btn.sm { padding: 6px 10px; font-size: 12px; margin-left: auto; white-space: nowrap; }
+}
+
+/* 선수 일지에서 모은 경기: 경기마다 한 줄 요약 (누르면 펼침) */
+.gl-dayrow { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 14px 0 8px; }
+.gl-dayrow h4 { margin: 0; }
+.gl-fold { border: 1px solid var(--line2); border-radius: var(--r); background: var(--surface); margin-bottom: 8px; }
+.gl-fold[open] { background: transparent; }
+.gl-sum { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; padding: 10px 12px; cursor: pointer; list-style: none; }
+.gl-sum::-webkit-details-marker { display: none; }
+.gl-sum-t { flex: 1 1 180px; min-width: 0; font-size: 14px; }
+.gl-sum-sc { font-weight: 900; font-size: 17px; font-variant-numeric: tabular-nums; }
+.gl-sum-n { color: var(--sub); font-size: 12px; }
+.gl-sum-ven { display: inline-flex; gap: 4px; }
+.gl-sum-ven button { border: 1px solid var(--line2); background: transparent; color: var(--sub); border-radius: 99px; padding: 4px 10px; font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; }
+.gl-sum-ven button.on { border-color: var(--pri); color: var(--pri); background: var(--pri-soft); }
+.gl-sum-open { font-style: normal; font-size: 12px; color: var(--muted); margin-left: auto; }
+.gl-sum-open::after { content: ' ▾'; }
+.gl-fold[open] .gl-sum-open::after { content: ' ▴'; }
+.gl-fold > .gl-prop { border-top: 1px solid var(--line); margin: 0; padding: 12px; }
+.gl-more > summary { cursor: pointer; color: var(--sub); font-size: 13px; padding: 8px 0; }
+@media (max-width: 600px) { .gl-sum-open { margin-left: 0; } .gl-dayrow .btn { flex: none; } }
+.gl-dayrow { margin: 0 0 10px; }
+.gl-dayrow h4 { display: flex; align-items: baseline; gap: 8px; font-size: 15px; white-space: nowrap; }
+.gl-dayrow .gl-upday { width: auto; margin: 0; min-height: 38px; padding: 0 16px; font-size: 14px; flex: none; }
+.gl-gather .gl-day .gl-fold > .gl-prop { padding: 12px; border-top: 1px solid var(--line); }
+.gl-gather .gl-fold:last-child { margin-bottom: 0; }
+/* 일지 몰아보기: 작은 폰(360)에서 고르는 칸이 옆으로 넘치던 것 */
+@media (max-width: 560px) { .jr-row, .jr-row > *, .jr-row select, .jr-dates { max-width: 100%; min-width: 0; box-sizing: border-box; } }

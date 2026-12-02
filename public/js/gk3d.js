@@ -36,7 +36,7 @@ export function viewSess(box, s) {
 }
 export const sceneTag = (sc) => (sc?.kind === 'gk3d' ? '<span class="gk3d-tag">3D (GK)</span>' : '');
 
-const VER = '20261124b';
+const VER = '20261203a';
 const THREE_URL = 'https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js';
 let loading = null;
 const script = (src) => new Promise((ok, no) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => no(new Error('3D 엔진을 불러오지 못했어요')); document.head.appendChild(s); });
@@ -45,6 +45,22 @@ export function loadGK3D() {
     if (!document.querySelector('link[data-gk3d]')) { const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = `css/gk3d.css?v=${VER}`; l.dataset.gk3d = '1'; document.head.appendChild(l); }
     if (!window.THREE) await script(THREE_URL);
     window.GK3D_BASE = 'gk3d/';
+    // 저장하는 이미지 · 영상 오른쪽 아래: 싸카매니저 로고 + 이름 (일반 전술보드 · 영상룸과 같게)
+    if (!window.GK3D_BRAND) {
+      const mark = new Image(); mark.src = 'icons/logo-mark.png';
+      window.GK3D_BRAND = (g, W, H) => {
+        const lh = Math.round(H * 0.03); const pad = Math.round(H * 0.026); const cy = H - pad - lh / 2;
+        g.save();
+        g.font = `900 ${Math.round(lh * 0.62)}px "Pretendard Variable", Pretendard, sans-serif`;
+        try { g.letterSpacing = `${Math.round(lh * 0.12)}px`; } catch { /* */ }
+        g.textAlign = 'right'; g.textBaseline = 'middle';
+        const tw = g.measureText('SSAKA MANAGER').width;
+        g.shadowColor = 'rgba(0,0,0,.55)'; g.shadowBlur = lh * 0.35; g.globalAlpha = 0.75; g.fillStyle = '#fff';
+        g.fillText('SSAKA MANAGER', W - pad, cy);
+        if (mark.complete && mark.naturalWidth) { const mw = lh * (mark.naturalWidth / mark.naturalHeight); g.drawImage(mark, W - pad - tw - lh * 0.4 - mw, cy - lh / 2, mw, lh); }
+        g.restore();
+      };
+    }
     if (!window.Tactics3D) await script(`js/gk3d/tactics3d.js?v=${VER}`);
     if (!window.Tactics3D) throw new Error('3D 엔진을 불러오지 못했어요');
     return window.Tactics3D;
@@ -156,6 +172,11 @@ export function mountGK3D(box, initial = null, { editable = true, onChange = nul
   const onKey = (e) => {
     if (!root.isConnected) { document.removeEventListener('keydown', onKey); return; }
     if (e.key === 'Escape' && root.classList.contains('is-full')) { setFull(false); return; }
+    // 번호 · 글자를 넣다가 Enter → 선택 도구로 (글자 칸에 쓰는 중이면 글자를 마치고)
+    if (e.key === 'Enter' && !e.isComposing && pad && editable && active && !e.shiftKey) {
+      const inLabel = e.target.closest?.('[data-f="label"]');
+      if (inLabel || !e.target.closest?.('input, textarea, select, button')) { e.preventDefault(); inLabel?.blur(); pad.escape(); if (inLabel) pad.escape(); return; }
+    }
     if (!pad || !editable || !active || e.target.closest?.('input, textarea, select')) return;
     const k = e.key.toLowerCase(), mod = e.metaKey || e.ctrlKey;
     if (mod && k === 'z') { e.preventDefault(); (e.shiftKey ? pad.redo() : pad.undo()); renderSegs(); return; }

@@ -1315,13 +1315,11 @@ export async function studio(el, { id, mode }) {
     const plate = it.bg && imgOf(it.bg);
     const leave = Math.min(1, prog * 2.5) * fade;
     if (plate && plate.complete && plate.naturalWidth) {
-      // 잔디로 확실히 덮음: 조금 크게 · 가장자리는 흐리게 (원래 선수가 비쳐 보이지 않게) → 그 위에 옅은 '흔적'
+      // 잔디로 확실히 덮음: 한 겹 크게(가장자리만 부드럽게 사라지는 덮개) + 원래 크기 한 겹 → 원래 선수가 남아 보이지 않게
+      // (흐림 효과(filter)를 쓰지 않음 — 사파리는 filter 가 안 돼서 원래 선수가 비쳐 보였음)
       ctx.globalAlpha = leave;
-      ctx.filter = 'blur(2px)'; ctx.drawImage(plate, a.x - iw * 0.62, a.y - ih * 1.08 + foot, iw * 1.24, ih * 1.14);
-      ctx.filter = 'none'; ctx.drawImage(plate, a.x - iw / 2, a.y - ih + foot, iw, ih);
-      ctx.filter = 'brightness(2.4) grayscale(1) blur(0.6px)';
-      put({ ...a, s: 1 }, (it.ghost ?? 0.28) * leave);
-      ctx.filter = 'none';
+      ctx.drawImage(plate, a.x - iw / 2, a.y - ih + foot, iw, ih); // 덮개는 원래 크기 그대로 (옆 배경을 복사한 것이라 키우면 무늬가 어긋남 · 선수 둘레는 이미 넓혀서 덮음)
+      if (it.ghost > 0) { ctx.filter = 'brightness(2.4) grayscale(1) blur(0.6px)'; put({ ...a, s: 1 }, it.ghost * leave); ctx.filter = 'none'; } // '여기 있었다' 흔적은 기본으로 안 남김
     } else {
       ctx.filter = 'brightness(0.3) saturate(0.3)';
       put({ ...a, s: 1 }, 0.85 * leave);

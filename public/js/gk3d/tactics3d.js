@@ -1543,8 +1543,12 @@
     run:   { name: "선수 이동", dashed: true, color: "#ffd23f" },
     runc:  { name: "선수 곡선", dashed: true, color: "#ffd23f", curve: true, as: "run" },
     pen:   { name: "펜", dashed: false, color: "#ffffff", free: true, noArrow: true },
+    line:  { name: "일자 선", dashed: false, color: "#ffffff", noArrow: true }, // 싸카매니저: 화살촉 없는 곧은 선
   };
-  const LINE_COLORS = ["#e5383b", "#ffd23f", "#ffffff", "#111111", "#2f6fdc"];
+  const LINE_COLORS = ["#e5383b", "#ffd23f", "#ffffff", "#111111", "#2f6fdc", "#39e75f", "#ff8c1a", "#a855f7"];
+  // 싸카매니저: 번호 색 8가지 · 밝은 색 위에는 숫자를 검게 (잘 보이게)
+  const NUM_COLORS = ["#e5383b", "#ffd23f", "#39e75f", "#2f6fdc", "#ff8c1a", "#a855f7", "#ffffff", "#111111"];
+  const numInk = (c) => (["#ffd23f", "#39e75f", "#ffffff", "#ff8c1a"].includes(c) ? "#0b0b0b" : "#fff");
   const ZONE_COLORS = ["#ffd23f", "#e5383b", "#ffffff", "#2f6fdc"];
   const LINE_Y = 0.03;
   const UP = V3(0, 1, 0);
@@ -1619,33 +1623,10 @@
         [zn.a, zn.b].forEach(([x, z]) => { const [hx, hy] = P(x, z, 0.01); g.beginPath(); g.arc(hx, hy, u * 6, 0, Math.PI * 2); g.fillStyle = "#fff"; g.fill(); g.lineWidth = u * 2; g.strokeStyle = "#111"; g.stroke(); });
       }
     });
-    // 사람 · 공 · 도구 (순서 지정 → 먼 쪽부터)
-    if (o.cam) {
-      const all = (s.items || []).filter((it) => !(o.hide && o.hide.has(it.id))).map((it) => (isPerson(it.kind) ? { it, rig: o.rigOf(it) } : { it }));
-      (o.actors || []).forEach((a) => all.push(a));
-      const inv = o.cam.matrixWorldInverse;
-      const dz = (f) => (f.rig ? f.rig.B.hips.getWorldPosition(V3()) : V3(f.it.x, 0.3, f.it.z)).applyMatrix4(inv).z;
-      all.forEach((f) => { f.d = dz(f); });
-      all.sort((a, b) => ((a.it.layer || 0) - (b.it.layer || 0)) || (a.d - b.d)).forEach((f) => {
-        const picked = sel && sel.t === "item" && sel.it === f.it;
-        if (f.rig) return drawFigure(g, o.cam, proj, f.it, f.rig, { scale: o.figScale, selected: picked, kits: s.kits });
-        const sp = thingSprite(f.it, o.cam, o.w, o.h);
-        if (!sp) return;
-        g.save();
-        g.globalAlpha = f.it.op == null ? 1 : f.it.op;
-        g.drawImage(sp.c, sp.x, sp.y, sp.w, sp.h);
-        g.restore();
-        THING_BOX.set(f.it, [...sp.hit, f.d]);
-        if (picked) {
-          const [a0, b0, a1, b1] = sp.hit, cx = (a0 + a1) / 2, cy = b1 - 6;
-          g.save(); g.setLineDash([5, 4]); g.lineWidth = 2; g.strokeStyle = "#fff";
-          g.beginPath(); g.ellipse(cx, cy, Math.max(14, (a1 - a0) / 2), Math.max(6, (a1 - a0) / 6), 0, 0, Math.PI * 2); g.stroke(); g.restore();
-        }
-      });
-    }
-    // 선
+    // 선 (뒤로 보낸 선은 사람보다 먼저 = 선수 아래에 깔림 · 나머지는 사람 위)
     const lines = draft ? [...(s.lines || []), draft] : s.lines || [];
-    lines.forEach((l, i) => {
+    const drawLines = (under) => lines.forEach((l, i) => {
+      if (!!l.under !== under) return;
       const pts = linePath(l).map(proj);
       if (pts.length < 2) return;
       const st = LINE_TYPES[l.type] || LINE_TYPES.pass;
@@ -1687,6 +1668,32 @@
         });
       }
     });
+    drawLines(true);
+    // 사람 · 공 · 도구 (순서 지정 → 먼 쪽부터)
+    if (o.cam) {
+      const all = (s.items || []).filter((it) => !(o.hide && o.hide.has(it.id))).map((it) => (isPerson(it.kind) ? { it, rig: o.rigOf(it) } : { it }));
+      (o.actors || []).forEach((a) => all.push(a));
+      const inv = o.cam.matrixWorldInverse;
+      const dz = (f) => (f.rig ? f.rig.B.hips.getWorldPosition(V3()) : V3(f.it.x, 0.3, f.it.z)).applyMatrix4(inv).z;
+      all.forEach((f) => { f.d = dz(f); });
+      all.sort((a, b) => ((a.it.layer || 0) - (b.it.layer || 0)) || (a.d - b.d)).forEach((f) => {
+        const picked = sel && sel.t === "item" && sel.it === f.it;
+        if (f.rig) return drawFigure(g, o.cam, proj, f.it, f.rig, { scale: o.figScale, selected: picked, kits: s.kits });
+        const sp = thingSprite(f.it, o.cam, o.w, o.h);
+        if (!sp) return;
+        g.save();
+        g.globalAlpha = f.it.op == null ? 1 : f.it.op;
+        g.drawImage(sp.c, sp.x, sp.y, sp.w, sp.h);
+        g.restore();
+        THING_BOX.set(f.it, [...sp.hit, f.d]);
+        if (picked) {
+          const [a0, b0, a1, b1] = sp.hit, cx = (a0 + a1) / 2, cy = b1 - 6;
+          g.save(); g.setLineDash([5, 4]); g.lineWidth = 2; g.strokeStyle = "#fff";
+          g.beginPath(); g.ellipse(cx, cy, Math.max(14, (a1 - a0) / 2), Math.max(6, (a1 - a0) / 6), 0, 0, Math.PI * 2); g.stroke(); g.restore();
+        }
+      });
+    }
+    drawLines(false);
     // 번호 · 텍스트
     (s.marks || []).forEach((m, i) => {
       const [px, py] = P(m.x, m.z, 0.02);
@@ -1697,8 +1704,8 @@
         g.shadowColor = "rgba(0,0,0,.4)"; g.shadowBlur = u * 3;
         g.beginPath(); g.arc(px, py, r, 0, Math.PI * 2); g.fillStyle = m.color || "#e5383b"; g.fill();
         g.restore();
-        g.lineWidth = u * 1.6; g.strokeStyle = "#fff"; g.stroke();
-        g.fillStyle = "#fff"; g.font = `800 ${u * 11}px "Pretendard Variable", Pretendard, sans-serif`;
+        g.lineWidth = u * 1.6; g.strokeStyle = (m.color || "#e5383b") === "#ffffff" ? "#111" : "#fff"; g.stroke();
+        g.fillStyle = numInk(m.color || "#e5383b"); g.font = `800 ${u * 11}px "Pretendard Variable", Pretendard, sans-serif`;
         g.textAlign = "center"; g.textBaseline = "middle";
         g.fillText(String(m.n), px, py + u * 0.6);
         if (picked) { g.beginPath(); g.arc(px, py, r + u * 4, 0, Math.PI * 2); g.lineWidth = u * 1.4; g.setLineDash([u * 4, u * 3]); g.strokeStyle = "#fff"; g.stroke(); g.setLineDash([]); }
@@ -1964,6 +1971,7 @@
     run: '<path d="M4 18L17 7" stroke="#ffd23f" stroke-width="2.4" stroke-dasharray="3.5 3"/><path d="M19 5l-6 1.6 4.4 4.4z" fill="#ffd23f"/>',
     runc: '<path d="M4 19C6 9 12 7 17.5 6.5" fill="none" stroke="#ffd23f" stroke-width="2.4" stroke-dasharray="3.5 3"/><path d="M20 6.2l-5.6-2.3.3 5.4z" fill="#ffd23f"/>',
     pen: '<path d="M4 17c3-6 5 2 8-3s4 2 8-4" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round"/>',
+    line: '<path d="M4 18L20 6" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/>',
   };
   const HINT = {
     select: "아래에서 골키퍼·선수·도구를 누르면 경기장에 놓여요 · 끌어서 옮기고, 누르면 메뉴가 떠요",
@@ -2079,6 +2087,7 @@
       const { width: w, height: h } = g.canvas;
       g.drawImage(canvas, 0, 0, w, h);
       g.drawImage(over, 0, 0, w, h);
+      if (window.GK3D_BRAND) try { window.GK3D_BRAND(g, w, h); } catch (e) { /* 로고 없이 */ }
     }
     function snapshot() {
       const [w, h] = outSize();
@@ -2419,11 +2428,12 @@
         html += LINE_COLORS.map((c) => `<button type="button" class="sw ${lineColor(l) === c ? "on" : ""}" data-a="color" data-v="${c}" style="--c:${c}" title="색"></button>`).join("");
         if (l.type !== "pen") html += B("dash", lineDashed(l) ? "점선" : "실선", "실선 / 점선 바꾸기");
         if (bendable(l)) html += l.c ? B("straight", "곧게", "곧게 펴기") : B("bend", "휘기", "휘게 만들기");
+        html += l.under ? B("lfront", "⤒ 앞으로", "선수 위로 (선이 선수를 덮음)") : B("lback", "⤓ 뒤로", "선수 아래로 (선이 선수를 가리지 않게)");
       } else if (sel.t === "mark") {
         const m = state.marks[sel.i];
         if (m.kind === "num") {
           html += B("numDown", "−", "번호 줄이기") + `<span class="ftb-name">${m.n}</span>` + B("numUp", "+", "번호 늘리기");
-          html += ["#e5383b", "#111111", "#2f6fdc"].map((c) => `<button type="button" class="sw ${(m.color || "#e5383b") === c ? "on" : ""}" data-a="numColor" data-v="${c}" style="--c:${c}"></button>`).join("");
+          html += NUM_COLORS.map((c) => `<button type="button" class="sw ${(m.color || "#e5383b") === c ? "on" : ""}" data-a="numColor" data-v="${c}" style="--c:${c}"></button>`).join("");
         } else {
           html += `<input data-f="label" value="${esc(m.label)}" maxlength="60" aria-label="텍스트 내용" />`;
           html += ["s", "m", "l"].map((v, k) => B("size", ["가", "가", "가"][k], ["작게", "보통", "크게"][k], `data-v="${v}" class="sz sz-${v} ${m.size === v ? "on" : ""}"`)).join("");
@@ -2505,6 +2515,8 @@
         if (a === "color") l.color = v;
         else if (a === "dash") l.dashed = !lineDashed(l);
         else if (a === "straight") delete l.c;
+        else if (a === "lback") l.under = true;
+        else if (a === "lfront") delete l.under;
         else if (a === "bend") { const [p, q] = [l.pts[0], l.pts[1]]; const dx = q[0] - p[0], dz = q[1] - p[1], len = Math.hypot(dx, dz) || 1; l.c = [r2((p[0] + q[0]) / 2 - dz * 0.25), r2((p[1] + q[1]) / 2 + dx * 0.25)]; void len; }
         renderToolbar();
       } else if (sel.t === "mark") {

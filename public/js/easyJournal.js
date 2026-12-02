@@ -1,6 +1,7 @@
 // 휴대폰 쉬운 쓰기: 오늘 기록(훈련 일지)을 한 장에 질문 하나씩 넘기며 쓰기
 // 원래 일지 칸을 그대로 쓰고 지금 장에 해당하는 칸만 보여 줌 → 저장 · 제출 · 검사 · 작전판은 personal.js 그대로
 import { esc } from './ui.js';
+import { state } from './store.js';
 
 const PHONE = '(max-width: 700px)';
 const OFF = 'ssaka-ez-off'; // 전체 보기를 고른 사람 (이 기기에서 기억)
@@ -18,6 +19,7 @@ const MIC = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke=
 const Speech = typeof window !== 'undefined' ? window.SpeechRecognition || window.webkitSpeechRecognition : null;
 
 export function mountEasy(el, form, o) {
+  el.classList.remove('ez'); // 다시 그릴 때 이전 표시가 남지 않게
   if (!window.matchMedia?.(PHONE).matches) return;
   const kindNow = () => form.querySelector('[name=kind]:checked')?.value || 'train';
   const fire = () => form.dispatchEvent(new Event('input', { bubbles: true }));
@@ -244,5 +246,7 @@ export function mountEasy(el, form, o) {
     if (at >= 0) setTimeout(() => show(at), 0);
   }, true);
 
+  // 다른 메뉴로 가면 쉬운 쓰기 표시를 뗌 (#view 는 페이지마다 같은 틀이라, 남아 있으면 다른 화면의 제목 · 칸 모양이 깨졌음)
+  state.cleanup.push(() => { el.classList.remove('ez'); top.remove(); nav.remove(); sw.remove(); });
   if (ls.get(OFF)) drawSwitch(); else start();
 }

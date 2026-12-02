@@ -2249,21 +2249,44 @@ export function cutPlayer(video, fx, fy, ph, key) {
     d[i * 4 + 3] = a;
   }
   g.putImageData(im, 0, 0);
-  return { url: c.toDataURL('image/png'), bg: cleanPlate(d, w, h), wN: w / VW, hN: h / VH, footOff: (y0 + h - fy) / VH };
+  return { url: c.toDataURL('image/png'), bg: cleanPlate(d, w, h, key, { video, x0, y0 }), wN: w / VW, hN: h / VH, footOff: (y0 + h - fy) / VH };
 }
 
 // 선수를 지운 '빈 자리' 그림: 선수 픽셀을 주변(좌우 · 위아래) 잔디 색으로 메움 → 원래 자리에 덮으면 선수가 사라져 보임
-function cleanPlate(d, w, h) {
+function cleanPlate(d, w, h, key, vid = null) {
   const n = w * h;
   const hole = new Uint8Array(n);
   for (let i = 0; i < n; i++) if (d[i * 4 + 3] > 0) hole[i] = 1;
-  // 윤곽까지 덮게 2픽셀 넓힘
-  for (let r = 0; r < 2; r++) {
+  // 잔디인지: 메울 때 잔디 색만 가져다 씀 (그림자 · 선수 테두리 색이 섞이면 어두운 얼룩이 남음)
+  const grass = new Uint8Array(n);
+  for (let i = 0; i < n; i++) grass[i] = key ? (isGrass(d[i * 4], d[i * 4 + 1], d[i * 4 + 2], key) ? 1 : 0) : 1;
+  // 선수에 붙은 잔디 아닌 것(발밑 그림자 · 테두리)까지 지울 자리에 넣음 — 붙어 있는 것만 · 6칸까지 (멀리 있는 다른 선수는 안 건드림)
+  for (let r = 0; r < 6; r++) {
+    const nx = Uint8Array.from(hole); let grew = 0;
+    for (let i = 0; i < n; i++) {
+      if (hole[i]) continue; if (grass[i]) continue;
+      const x = i % w;
+      if ((x > 0 && hole[i - 1]) || (x < w - 1 && hole[i + 1]) || (i >= w && hole[i - w]) || (i < n - w && hole[i + w])) { nx[i] = 1; grew++; }
+    }
+    hole.set(nx); if (!grew) break;
+  }
+  // 윤곽까지 덮게 3픽셀 넓힘
+  for (let r = 0; r < 3; r++) {
     const nx = Uint8Array.from(hole);
     for (let i = 0; i < n; i++) if (hole[i]) { const x = i % w; if (x > 0) nx[i - 1] = 1; if (x < w - 1) nx[i + 1] = 1; if (i >= w) nx[i - w] = 1; if (i < n - w) nx[i + w] = 1; }
     hole.set(nx);
   }
+  // 칠할 재료: 구멍 바로 밖의 배경 (그림자 · 테두리는 위에서 구멍에 넣었으므로 남은 건 잔디 · 펜스 같은 진짜 배경)
+  const src = (j) => !hole[j];
   const out = new Uint8ClampedArray(n * 4);
+  // 1순위: 선수 바로 옆(왼쪽 또는 오른쪽) 같은 높이의 배경을 그대로 복사 → 잔디 줄무늬 · 펜스 · 라인이 이어져 자연스러움
+  //        (위아래 · 좌우 색을 이어 칠하면 큰 구멍에서 세로로 번진 얼룩이 생겼음)
+  const cloned = vid && clonePlate(vid, w, h, hole, key, out, d);
+  if (cloned) {
+    const c = document.createElement('canvas'); c.width = w; c.height = h;
+    c.getContext('2d').putImageData(new ImageData(out, w, h), 0, 0);
+    return c.toDataURL('image/png');
+  }
   const acc = new Float32Array(n * 3); const wt = new Float32Array(n);
   const add = (i, j, k) => { acc[i * 3] += d[j * 4] * k; acc[i * 3 + 1] += d[j * 4 + 1] * k; acc[i * 3 + 2] += d[j * 4 + 2] * k; wt[i] += k; };
   // 가로로: 구멍 양옆 픽셀 사이를 이어 칠함
@@ -2272,7 +2295,8 @@ function cleanPlate(d, w, h) {
     while (x < w) {
       if (!hole[y * w + x]) { x++; continue; }
       let e = x; while (e < w && hole[y * w + e]) e++;
-      const L = x > 0 ? y * w + x - 1 : -1; const R = e < w ? y * w + e : -1;
+      let lx = x - 1; while (lx >= 0 && !src(y * w + lx)) lx--; let rx = e; while (rx < w && !src(y * w + rx)) rx++;
+      const L = lx >= 0 ? y * w + lx : -1; const R = rx < w ? y * w + rx : -1;
       for (let k = x; k < e; k++) {
         const tt = (k - x + 1) / (e - x + 1);
         if (L >= 0 && R >= 0) { add(y * w + k, L, 1 - tt); add(y * w + k, R, tt); } else if (L >= 0) add(y * w + k, L, 1); else if (R >= 0) add(y * w + k, R, 1);
@@ -2280,14 +2304,17 @@ function cleanPlate(d, w, h) {
       x = e;
     }
   }
-  // 세로로도 (잔디 줄무늬 · 그림자 결이 자연스럽게)
+  // 세로로는 가로로 못 칠한 곳만 (경기장은 줄무늬 · 라인 · 펜스가 가로로 이어짐 — 위아래를 섞으면 세로 얼룩이 생김)
+  const horiz = Float32Array.from(wt);
   for (let x = 0; x < w; x++) {
     let y = 0;
     while (y < h) {
       if (!hole[y * w + x]) { y++; continue; }
       let e = y; while (e < h && hole[e * w + x]) e++;
-      const T = y > 0 ? (y - 1) * w + x : -1; const B = e < h ? e * w + x : -1;
+      let ty = y - 1; while (ty >= 0 && !src(ty * w + x)) ty--; let by = e; while (by < h && !src(by * w + x)) by++;
+      const T = ty >= 0 ? ty * w + x : -1; const B = by < h ? by * w + x : -1;
       for (let k = y; k < e; k++) {
+        if (horiz[k * w + x]) continue;
         const tt = (k - y + 1) / (e - y + 1);
         if (T >= 0 && B >= 0) { add(k * w + x, T, 1 - tt); add(k * w + x, B, tt); } else if (T >= 0) add(k * w + x, T, 1); else if (B >= 0) add(k * w + x, B, 1);
       }
@@ -2310,6 +2337,47 @@ function cleanPlate(d, w, h) {
   g2.globalCompositeOperation = 'destination-in';
   g2.drawImage(c, 0, 0);
   return c2.toDataURL('image/png');
+}
+
+// 옆 배경 복사: 구멍(hole) 자리에 같은 높이의 왼쪽 또는 오른쪽(선수 폭만큼 떨어진 곳) 픽셀을 그대로 옮김 · 잔디가 더 많은 쪽을 고름
+function clonePlate({ video, x0, y0 }, w, h, hole, key, out, orig) {
+  const VW = video.videoWidth; const VH = video.videoHeight;
+  if (!VW || !VH) return false;
+  const gap = w + 2;
+  const sides = [-gap, gap, -Math.round(gap * 1.5), Math.round(gap * 1.5), -gap * 2, gap * 2].filter((o) => x0 + o >= 0 && x0 + o + w <= VW);
+  if (!sides.length) return false;
+  const n = w * h;
+  // 줄마다 원래 배경이 잔디인지 (선수 밖 픽셀 기준) — 잔디 줄인데 후보 자리에 잔디가 아닌 게 있으면 다른 선수가 있다는 뜻
+  const rowGrass = new Float32Array(h);
+  for (let y = 0; y < h; y++) { let g = 0; let t = 0; for (let x = 0; x < w; x++) { const i = y * w + x; if (hole[i]) continue; t++; if (!key || isGrass(orig[i * 4], orig[i * 4 + 1], orig[i * 4 + 2], key)) g++; } rowGrass[y] = t ? g / t : 1; }
+  let best = null;
+  for (const o of sides) {
+    const c = document.createElement('canvas'); c.width = w; c.height = h;
+    const g = c.getContext('2d', { willReadFrequently: true });
+    g.drawImage(video, x0 + o, y0, w, h, 0, 0, w, h);
+    const sd = g.getImageData(0, 0, w, h).data;
+    // ① 선수 밖(원래 배경)과 얼마나 비슷한지 ② 선수 자리에 다른 선수가 있는지
+    let diff = 0; let dn = 0; let intr = 0; let hn = 0;
+    for (let i = 0; i < n; i++) {
+      if (!hole[i]) { const p = i * 4; diff += (sd[p] - orig[p]) ** 2 + (sd[p + 1] - orig[p + 1]) ** 2 + (sd[p + 2] - orig[p + 2]) ** 2; dn++; continue; }
+      const y = (i / w) | 0; if (rowGrass[y] < 0.3) continue; hn++;
+      if (key && !isGrass(sd[i * 4], sd[i * 4 + 1], sd[i * 4 + 2], key)) intr++;
+    }
+    // 다른 선수가 섞인 곳은 거의 고르지 않게(무겁게) · 그다음 배경이 비슷한 곳 · 가까운 곳
+    const cost = (dn ? diff / dn / 3 : 0) + (hn ? (intr / hn) * 40000 : 0) + Math.abs(o) / w * 40; // 비슷할수록 · 다른 선수가 없을수록 · 가까울수록
+    if (!best || cost < best.cost) best = { sd, cost, intr: hn ? intr / hn : 0 };
+  }
+  if (!best || best.intr > 0.03) return false; // 옆 어디에도 깨끗한 배경이 없으면(선수가 몰린 곳) 복사하지 않고 둘레 색으로 메움
+  // 자른 네모 전체를 덮음 (선수 모양대로만 덮으면 팔 끝 같은 조각이 남음) · 네모 가장자리는 점점 투명하게 → 경계 자국이 안 보이게
+  const fx = Math.max(2, Math.round(w * 0.16)); const fy = Math.max(2, Math.round(h * 0.1));
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = y * w + x;
+    const e = Math.min(1, Math.min(x, w - 1 - x) / fx, Math.min(y, h - 1 - y) / fy);
+    const a = hole[i] ? 1 : Math.max(0, Math.min(1, e)); // 선수 자리는 꼭 덮고, 그 밖은 가장자리로 갈수록 옅게
+    out[i * 4] = best.sd[i * 4]; out[i * 4 + 1] = best.sd[i * 4 + 1]; out[i * 4 + 2] = best.sd[i * 4 + 2]; out[i * 4 + 3] = Math.round(a * 255);
+  }
+  void VH;
+  return true;
 }
 
 // 직접 자르기: 코치가 감싼 네모(영상 픽셀) 안에서 잔디만 투명하게. 가운데 덩어리와 이어진 부분만 남김
@@ -2365,5 +2433,5 @@ export function cutBox(video, box, key) {
     }
     g.putImageData(im, 0, 0);
   }
-  return { url: c.toDataURL('image/png'), bg: cleanPlate(d, w, h), wN: w / VW, hN: h / VH, fx: x0 + w / 2, fy: y0 + h };
+  return { url: c.toDataURL('image/png'), bg: cleanPlate(d, w, h, key, { video, x0, y0 }), wN: w / VW, hN: h / VH, fx: x0 + w / 2, fy: y0 + h };
 }

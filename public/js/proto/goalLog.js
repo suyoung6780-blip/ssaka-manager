@@ -175,6 +175,14 @@ export function gather(logs, matches) {
     if (!groups.has(key)) groups.set(key, { key, date: l.date, target, logs: [] });
     groups.get(key).logs.push(l);
   });
+  // 학년을 안 적은 일지(기록실 경기도 못 찾음)는 같은 날 다른 묶음이 있으면 거기에 합침 → 같은 경기가 여러 장으로 갈라지지 않게
+  for (const [k, g] of [...groups]) {
+    if (g.target || !k.endsWith('|')) continue;
+    const others = [...groups.values()].filter((x) => x !== g && x.date === g.date);
+    if (!others.length) continue;
+    others.sort((a, b) => b.logs.length - a.logs.length)[0].logs.push(...g.logs);
+    groups.delete(k);
+  }
   // 이미 기록실에 있는 경기는 새로 적힌 골 · 도움 · 실점 장면이 있을 때만
   const hasScene = (l) => ['goals', 'assistsMine', 'conceded'].some((k) => (l.match[k] || []).length);
   return [...groups.values()].map((g) => merge(g)).filter((g) => g.pending.length && (!g.target || g.pending.some(hasScene)))
@@ -254,11 +262,12 @@ export function gatherHtml(list, dismissed, groups = [], compNames = []) {
   const days = [...new Set(show.map((g) => g.date))].sort().reverse();
   const chips = (k, x) => (x.conflict ? x.all.map(([v, n], i) => `<button type="button" class="gl-pick ${i ? '' : 'top'}" data-set-${k}="${esc(v)}">${esc(v)} <i>${n}명</i></button>`).join('') : '');
   const stepper = (k, v) => `<span class="gl-step"><button type="button" data-step="${k}" data-d="-1" aria-label="빼기">−</button><b data-v="${k}">${+v || 0}</b><button type="button" data-step="${k}" data-d="1" aria-label="더하기">+</button></span>`;
-  return `<details class="card gl-gather" open><summary><b>선수 일지에서 모은 경기</b><span class="gl-cnt">${show.length}</span><small class="muted">날짜마다 확인하고 한 번에 올려요</small></summary>
-    <datalist id="gl-comp-names">${compNames.map((c) => `<option value="${esc(c)}">`).join('')}</datalist>
-    ${days.map((d) => { const gs = show.filter((g) => g.date === d); return `<section class="gl-day" data-day="${esc(d)}">
-      <h4>${dayLabel(d)} <small class="muted">경기 ${gs.length}개</small></h4>
-      ${gs.map((g, i) => { const t = g.target; return `<article class="gl-prop" data-gi="${list.indexOf(g)}">
+  const sumOf = (g, i) => { const t = g.target; const lb = t ? `${t.matchType || ''}${t.ageGroup ? ` · ${t.ageGroup}` : ''} vs ${t.opponent || ''}` : `${g.type.v || '경기'}${g.age.v ? ` · ${g.age.v}` : ''} vs ${g.opponent.v || '상대 미정'}`;
+    return `<summary class="gl-sum"><span class="gl-no">${CIRC[i] || i + 1}</span><b class="gl-sum-t">${esc(lb)}</b><span class="gl-sum-sc" data-sum-sc>${t ? `${+t.gf} : ${+t.ga}` : `${+g.gf.v || 0} : ${+g.ga.v || 0}`}</span>
+      <small class="gl-sum-n">골 ${g.goals.length} · 실점 ${g.conceded.length} · 일지 ${g.logs.length}명</small>${t?.venue ? '' : `<span class="gl-sum-ven" role="group" aria-label="홈/원정">${[['home', '홈'], ['away', '원정'], ['neutral', '중립']].map(([v, l]) => `<button type="button" data-sumven="${v}">${l}</button>`).join('')}</span>`}<em class="gl-sum-v" data-sum-v hidden></em><i class="gl-sum-open">확인 · 고치기</i></summary>`; };
+  const dayHtml = (d) => { const gs = show.filter((g) => g.date === d); return `<section class="gl-day" data-day="${esc(d)}">
+      <div class="gl-dayrow"><h4>${dayLabel(d)} <small class="muted">경기 ${gs.length}개</small></h4><button type="button" class="btn sm gl-upday" data-gl-day="${esc(d)}">${gs.length > 1 ? `${gs.length}경기 ` : ''}올리기</button></div>
+      ${gs.map((g, i) => { const t = g.target; return `<details class="gl-fold">${sumOf(g, i)}<article class="gl-prop" data-gi="${list.indexOf(g)}">
         <header><span class="gl-no">${CIRC[i] || i + 1}</span>
           ${t ? `<strong>${esc(t.matchType || '')}${t.compName ? ` · ${esc(t.compName)}` : ''}${t.ageGroup ? ` · ${esc(t.ageGroup)}` : ''} vs ${esc(t.opponent)}</strong><small class="gl-in">기록실에 있는 경기 · 장면만 더해요</small>`
             : `<strong>${esc(g.type.v || '')}${g.age.v ? ` · ${esc(g.age.v)}` : ''} vs</strong><input class="gl-opp" data-opp value="${esc(g.opponent.v)}" placeholder="상대팀" aria-label="상대팀">`}
@@ -278,9 +287,13 @@ export function gatherHtml(list, dismissed, groups = [], compNames = []) {
         <input class="gl-memo" data-memo maxlength="300" placeholder="메모 (선택)" value="${esc(t?.memo || '')}" aria-label="메모">
         <p class="gl-note" data-warn hidden></p>
         <div class="row end gl-acts"><button type="button" class="btn ghost sm" data-gl-skip>이 경기 빼기</button><button type="button" class="btn ghost sm" data-gl-detail>자세히 고치기</button></div>
-      </article>`; }).join('')}
-      <button type="button" class="btn gl-upday" data-gl-day="${esc(d)}">이 날 경기 <b data-n>${gs.length}</b>개 모두 올리기</button>
-    </section>`; }).join('')}</details>`;
+      </article></details>`; }).join('')}
+    </section>`; };
+  const SHOWN = 3; // 최근 3일만 펼쳐 두고 나머지는 접기 (아래 기록이 가려지지 않게)
+  return `<details class="card gl-gather" open><summary><b>선수 일지에서 모은 경기</b><span class="gl-cnt">${show.length}</span><small class="muted">경기마다 한 줄 — 눌러서 확인하고 [올리기]</small></summary>
+    <datalist id="gl-comp-names">${compNames.map((c) => `<option value="${esc(c)}">`).join('')}</datalist>
+    ${days.slice(0, SHOWN).map(dayHtml).join('')}
+    ${days.length > SHOWN ? `<details class="gl-more"><summary>지난 날짜 ${days.length - SHOWN}개 더 보기</summary>${days.slice(SHOWN).map(dayHtml).join('')}</details>` : ''}</details>`;
 }
 // 날짜 카드 조작: 점수 −/+ · 선수마다 다른 값 고르기 · 장면 체크 · 빼기 → read(card) 로 지금 값 읽기
 export function readProp(card, g) {
@@ -314,12 +327,17 @@ export function bindGather(root, list, { skip, detail, upload, players = [] }) {
       if (pkBox) { pkBox.hidden = r.gf !== r.ga; pkBox.querySelector('[data-pk-sc]').hidden = !pkBox.querySelector('[data-pk-on]').checked; }
       if (r.pk && r.pk.gf === r.pk.ga) w.push('승부차기 점수가 같아요');
       const p = card.querySelector('[data-warn]'); p.hidden = !w.length; p.textContent = w.join(' · ');
+      const fold = card.closest('.gl-fold');
+      if (fold) {
+        if (!g.target) fold.querySelector('[data-sum-sc]').textContent = `${r.gf} : ${r.ga}${r.pk ? ` (승부차기 ${r.pk.gf}:${r.pk.ga})` : ''}`;
+        fold.querySelectorAll('[data-sumven]').forEach((x) => x.classList.toggle('on', x.dataset.sumven === r.venue));
+      }
     };
     card.querySelectorAll('[data-step]').forEach((b) => (b.onclick = () => { const v = card.querySelector(`[data-v="${b.dataset.step}"]`); v.textContent = Math.max(0, Math.min(99, +v.textContent + +b.dataset.d)); warn(); }));
     card.querySelectorAll('[data-set-opp]').forEach((b) => (b.onclick = () => { card.querySelector('[data-opp]').value = b.dataset.setOpp; }));
     ['gf', 'ga'].forEach((k) => card.querySelectorAll(`[data-set-${k}]`).forEach((b) => (b.onclick = () => { card.querySelector(`[data-v="${k}"]`).textContent = +b.dataset[`set${k[0].toUpperCase()}${k[1]}`] || 0; warn(); })));
     card.querySelectorAll('input[type=checkbox]:not([data-pk-on])').forEach((c) => (c.onchange = () => { c.closest('tr').classList.toggle('off', !c.checked); card.querySelector(`[data-dot="${c.dataset.gfEv != null ? `f${c.dataset.gfEv}` : `a${c.dataset.gaEv}`}"]`)?.classList.toggle('off', !c.checked); warn(); }));
-    card.querySelectorAll('[data-venue]').forEach((b) => (b.onclick = () => { card.querySelectorAll('[data-venue]').forEach((x) => x.classList.toggle('on', x === b)); b.parentElement.classList.remove('err'); }));
+    card.querySelectorAll('[data-venue]').forEach((b) => (b.onclick = () => { card.querySelectorAll('[data-venue]').forEach((x) => x.classList.toggle('on', x === b)); b.parentElement.classList.remove('err'); warn(); }));
     // 연습경기면 대회명 칸 숨김
     card.querySelector('[data-mt]')?.addEventListener('change', (e) => { const c = card.querySelector('[data-comp]'); if (c) c.hidden = e.target.value === '연습경기'; });
     card.querySelector('[data-opp]')?.addEventListener('input', (e) => e.target.classList.remove('err'));
@@ -330,20 +348,23 @@ export function bindGather(root, list, { skip, detail, upload, players = [] }) {
       const get = mountEditor(box, [], players); card._extra = () => get();
       box.addEventListener('input', warn); box.addEventListener('click', () => setTimeout(warn, 0));
     };
+    // 접힌 한 줄에서 홈/원정 바로 고르기 (펼치지 않고)
+    card.closest('.gl-fold')?.querySelectorAll('[data-sumven]').forEach((b) => (b.onclick = (e) => { e.preventDefault(); e.stopPropagation(); card.querySelector(`[data-venue="${b.dataset.sumven}"]`)?.click(); }));
     card.querySelector('[data-gl-skip]').onclick = () => skip(g);
     card.querySelector('[data-gl-detail]').onclick = () => detail(g, readProp(card, g));
     warn();
   });
   root.querySelectorAll('[data-gl-day]').forEach((b) => (b.onclick = () => {
     const cards = [...b.closest('.gl-day').querySelectorAll('.gl-prop')];
+    const reveal = (c) => { c.closest('.gl-fold')?.setAttribute('open', ''); c.closest('.gl-more')?.setAttribute('open', ''); }; // 고칠 곳이 접혀 있으면 펼쳐서 보여 줌
     const items = cards.map((c) => { const g = list[+c.dataset.gi]; return { g, ...readProp(c, g) }; });
     // 꼭 필요한 칸: 상대 · 홈/원정 (나중에 다시 고치지 않게)
     const noOpp = items.find((x) => !x.g.target && !x.opponent);
-    if (noOpp) { const inp = cards[items.indexOf(noOpp)].querySelector('[data-opp]'); inp.focus(); inp.classList.add('err'); return; }
+    if (noOpp) { const c = cards[items.indexOf(noOpp)]; reveal(c); const inp = c.querySelector('[data-opp]'); inp.focus(); inp.classList.add('err'); return; }
     const pkSame = items.find((x) => x.pk && x.pk.gf === x.pk.ga);
-    if (pkSame) { const v = cards[items.indexOf(pkSame)].querySelector('[data-pk]'); v.scrollIntoView({ block: 'center', behavior: 'smooth' }); return; }
+    if (pkSame) { const c = cards[items.indexOf(pkSame)]; reveal(c); c.querySelector('[data-pk]').scrollIntoView({ block: 'center', behavior: 'smooth' }); return; }
     const noVen = items.find((x) => !x.venue && !x.g.target?.venue);
-    if (noVen) { const v = cards[items.indexOf(noVen)].querySelector('.gl-venue'); v.classList.add('err'); v.scrollIntoView({ block: 'center', behavior: 'smooth' }); return; }
+    if (noVen) { const c = cards[items.indexOf(noVen)]; reveal(c); const v = c.querySelector('.gl-venue'); v.classList.add('err'); v.scrollIntoView({ block: 'center', behavior: 'smooth' }); return; }
     upload(items, b);
   }));
 }

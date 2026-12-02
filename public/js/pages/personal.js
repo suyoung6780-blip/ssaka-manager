@@ -441,6 +441,16 @@ export async function daily(el, _p, date0) {
       tm.readOnly = isMatch() && !form.querySelector('[data-absent]')?.checked;
       if (tm.readOnly) tm.value = no ? 0 : vs.every((v) => v === '') ? '' : sum;
       tm.title = tm.readOnly ? '경기 일지에 적은 출전 시간이 그대로 들어가요' : '';
+      // 경기 날: 왜 안 써지는지 눈에 보이게 (태블릿 · 휴대폰은 말풍선(title)이 안 보임) · 누르면 '내가 뛴 시간'으로
+      let note = form.querySelector('[data-tmin-note]');
+      if (!note) {
+        note = document.createElement('small'); note.className = 'tmin-note'; note.dataset.tminNote = '';
+        note.textContent = '경기 날은 아래 [내가 뛴 시간]을 적으면 여기에 저절로 들어가요';
+        tm.closest('label')?.append(note);
+        const goMin = () => { if (!tm.readOnly) return; const box = el.querySelector('.mj-min'); box?.scrollIntoView({ behavior: 'smooth', block: 'center' }); setTimeout(() => box?.querySelector('input[name^="m_p"]:not([hidden])')?.focus({ preventScroll: true }), 400); };
+        tm.addEventListener('click', goMin); tm.addEventListener('focus', () => { if (tm.readOnly) { tm.blur(); goMin(); } });
+      }
+      note.hidden = !tm.readOnly;
     }
     syncHurt();
   };
