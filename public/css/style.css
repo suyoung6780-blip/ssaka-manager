@@ -5862,3 +5862,12 @@ html:has(.studio.st-full) .modal-wrap, html:has(.studio.st-phone) .modal-wrap, h
 .vis-note.vis-all b::before { background: #39e75f; }
 .vis-note.vis-part b::before { background: #ffb020; }
 .vis-note span { min-width: 0; flex: 1 1 240px; }
+/* 모은 경기: 경기마다 [올리기] [삭제] · 새 경기 / 기록실 경기에 더하기 구분 */
+.gl-kind { flex: none; font-size: 11.5px; font-weight: 800; padding: 2px 8px; border-radius: 99px; }
+.gl-kind.new { background: var(--pri-soft); color: var(--pri); }
+.gl-kind.add { background: rgba(78, 161, 255, 0.14); color: #4ea1ff; }
+.gl-sum-acts { display: inline-flex; gap: 6px; margin-left: auto; }
+.gl-sum-open { margin-left: 0; }
+.gl-sum-ven.err button { border-color: #ff5a4a; }
+.gl-del { color: #ff8a7d; }
+@media (max-width: 600px) { .gl-sum-acts { width: 100%; } .gl-sum-acts .btn { flex: 1; } }

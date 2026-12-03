@@ -296,10 +296,10 @@ export function gatherHtml(list, dismissed, groups = [], compNames = [], merged 
   const chips = (k, x) => (x.conflict ? x.all.map(([v, n], i) => `<button type="button" class="gl-pick ${i ? '' : 'top'}" data-set-${k}="${esc(v)}">${esc(v)} <i>${n}명</i></button>`).join('') : '');
   const stepper = (k, v) => `<span class="gl-step"><button type="button" data-step="${k}" data-d="-1" aria-label="빼기">−</button><b data-v="${k}">${+v || 0}</b><button type="button" data-step="${k}" data-d="1" aria-label="더하기">+</button></span>`;
   const sumOf = (g, i) => { const t = g.target; const lb = t ? `${t.matchType || ''}${t.ageGroup ? ` · ${t.ageGroup}` : ''} vs ${t.opponent || ''}` : `${g.type.v || '경기'}${g.age.v ? ` · ${g.age.v}` : ''} vs ${g.opponent.v || '상대 미정'}`;
-    return `<summary class="gl-sum"><span class="gl-no">${CIRC[i] || i + 1}</span><b class="gl-sum-t">${esc(lb)}</b><span class="gl-sum-sc" data-sum-sc>${t ? `${+t.gf} : ${+t.ga}` : `${+g.gf.v || 0} : ${+g.ga.v || 0}`}</span>
-      <small class="gl-sum-n">골 ${g.goals.length} · 실점 ${g.conceded.length} · 일지 ${g.logs.length}명</small>${t?.venue ? '' : `<span class="gl-sum-ven" role="group" aria-label="홈/원정">${[['home', '홈'], ['away', '원정'], ['neutral', '중립']].map(([v, l]) => `<button type="button" data-sumven="${v}">${l}</button>`).join('')}</span>`}<em class="gl-sum-v" data-sum-v hidden></em><i class="gl-sum-open">확인 · 고치기</i></summary>`; };
+    return `<summary class="gl-sum"><span class="gl-no">${CIRC[i] || i + 1}</span><span class="gl-kind ${t ? 'add' : 'new'}">${t ? '기록실 경기에 장면 더하기' : '새 경기'}</span><b class="gl-sum-t">${esc(lb)}</b><span class="gl-sum-sc" data-sum-sc>${t ? `${+t.gf} : ${+t.ga}` : `${+g.gf.v || 0} : ${+g.ga.v || 0}`}</span>
+      <small class="gl-sum-n">골 ${g.goals.length} · 실점 ${g.conceded.length} · 일지 ${g.logs.length}명</small>${t?.venue ? '' : `<span class="gl-sum-ven" role="group" aria-label="홈/원정">${[['home', '홈'], ['away', '원정'], ['neutral', '중립']].map(([v, l]) => `<button type="button" data-sumven="${v}">${l}</button>`).join('')}</span>`}<em class="gl-sum-v" data-sum-v hidden></em><i class="gl-sum-open">확인 · 고치기</i><span class="gl-sum-acts"><button type="button" class="btn sm" data-gl-one>올리기</button><button type="button" class="btn ghost sm gl-del" data-gl-del>삭제</button></span></summary>`; };
   const dayHtml = (d) => { const gs = show.filter((g) => g.date === d); const sp = gs.filter((g) => g.split); return `<section class="gl-day" data-day="${esc(d)}">
-      <div class="gl-dayrow"><h4>${dayLabel(d)} <small class="muted">경기 ${gs.length}개</small></h4><button type="button" class="btn sm gl-upday" data-gl-day="${esc(d)}">${gs.length > 1 ? `${gs.length}경기 ` : ''}올리기</button></div>
+      <div class="gl-dayrow"><h4>${dayLabel(d)} <small class="muted">경기 ${gs.length}개 · 경기마다 따로 올려요</small></h4></div>
       ${sp.length > 1 ? `<p class="gl-split">이 날 경기가 <b>${sp.length}개</b>로 보여요 — ${sp.every((g) => sameOpp(g.opponent.v, sp[0].opponent.v)) ? '학년이 달라서' : '선수들이 적은 상대가 달라서'} 나눴어요 (${sp.map((g) => `${esc(g.opponent.v || '상대 안 적음')}${g.age.v && !String(g.opponent.v || '').includes(g.age.v) ? ` ${esc(g.age.v)}` : ''} ${g.logs.length}명`).join(' · ')}). 같은 경기면 <button type="button" class="link-btn" data-gl-merge="${esc(d)}">한 경기로 합치기</button></p>` : ''}
       ${merged.has(d) ? `<p class="gl-split ok">이 날은 한 경기로 합쳐 두었어요. <button type="button" class="link-btn" data-gl-unmerge="${esc(d)}">다시 나누기</button></p>` : ''}
       ${gs.map((g, i) => { const t = g.target; return `<details class="gl-fold">${sumOf(g, i)}<article class="gl-prop" data-gi="${list.indexOf(g)}">
@@ -388,6 +388,21 @@ export function bindGather(root, list, { skip, detail, upload, players = [], mer
     // 접힌 한 줄에서 홈/원정 바로 고르기 (펼치지 않고)
     card.closest('.gl-fold')?.querySelectorAll('[data-sumven]').forEach((b) => (b.onclick = (e) => { e.preventDefault(); e.stopPropagation(); card.querySelector(`[data-venue="${b.dataset.sumven}"]`)?.click(); }));
     card.querySelector('[data-gl-skip]').onclick = () => skip(g);
+    const fold = card.closest('.gl-fold');
+    fold?.querySelector('[data-gl-del]')?.addEventListener('click', (e) => {
+      e.preventDefault(); e.stopPropagation();
+      if (window.confirm('이 경기를 목록에서 지울까요?\n선수들이 쓴 일지는 그대로 남아요.')) skip(g);
+    });
+    fold?.querySelector('[data-gl-one]')?.addEventListener('click', (e) => {
+      e.preventDefault(); e.stopPropagation();
+      const it = { g, ...readProp(card, g) };
+      const reveal = () => { fold.setAttribute('open', ''); fold.closest('.gl-more')?.setAttribute('open', ''); };
+      // 꼭 필요한 칸: 상대 · 홈/원정 · (승부차기면 점수가 달라야) — 비었으면 펼쳐서 그 칸으로
+      if (!g.target && !it.opponent) { reveal(); const inp = card.querySelector('[data-opp]'); inp.focus(); inp.classList.add('err'); return; }
+      if (it.pk && it.pk.gf === it.pk.ga) { reveal(); card.querySelector('[data-pk]').scrollIntoView({ block: 'center', behavior: 'smooth' }); return; }
+      if (!it.venue && !g.target?.venue) { reveal(); const v = card.querySelector('.gl-venue'); v.classList.add('err'); fold.querySelector('.gl-sum-ven')?.classList.add('err'); v.scrollIntoView({ block: 'center', behavior: 'smooth' }); return; }
+      upload([it], e.currentTarget);
+    });
     card.querySelector('[data-gl-detail]').onclick = () => detail(g, readProp(card, g));
     warn();
   });
