@@ -11,7 +11,21 @@ export async function loadCfg() {
 }
 const done = (d) => d && (d.status === 'submitted' || d.status === 'confirmed');
 
-export async function playerStatus(uid = state.user.uid) {
+// 읽기 아끼기: 같은 현황은 몇 분 동안 기억해 두고 다시 씀 (Firebase 무료 읽기 한도)
+// 화면마다 메뉴 점을 다시 셀 때 팀 전체 성장 평가를 매번 읽던 것 → 3분에 한 번 · 제출 · 확정하면 바로 새로
+const MEMO_MS = 3 * 60e3;
+const memo = new Map(); // 키 → { at, p }
+const remembered = (k, fn, fresh) => {
+  const m = memo.get(k);
+  if (!fresh && m && Date.now() - m.at < MEMO_MS) return m.p;
+  const p = fn(); memo.set(k, { at: Date.now(), p });
+  p.catch(() => memo.delete(k));
+  return p;
+};
+export const dropIdpMemo = () => { memo.clear(); flagAt = 0; };
+export function playerStatus(uid = state.user.uid, fresh = false) { return remembered(`p:${state.team.id}:${uid}`, () => playerStatus0(uid), fresh); }
+export function teamStatus(fresh = false) { return remembered(`t:${state.team.id}`, () => teamStatus0(), fresh); }
+async function playerStatus0(uid) {
   const [cfg, snap] = await Promise.all([loadCfg(), getDocs(query(col(), where('uid', '==', uid)))]);
   const list = snap.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => (a.month < b.month ? -1 : 1));
   const ym = I.ymOf(); const prevYm = I.ymAdd(ym, -1);
@@ -25,7 +39,7 @@ export async function playerStatus(uid = state.user.uid) {
     ovr: I.ovrOf(last), delta: I.ovrOf(last) != null && I.ovrOf(before) != null ? I.ovrOf(last) - I.ovrOf(before) : null, lastMonth: last?.month,
   };
 }
-export async function teamStatus() {
+async function teamStatus0() {
   const [cfg, idp, mem] = await Promise.all([loadCfg(), getDocs(col()), getDocs(collection(db, 'teams', state.team.id, 'members'))]);
   const players = mem.docs.map((d) => ({ id: d.id, ...d.data() })).filter((m) => m.role === 'player' && m.approved !== false);
   const all = idp.docs.map((d) => ({ id: d.id, ...d.data() }));
@@ -42,8 +56,14 @@ export async function teamStatus() {
   };
 }
 // 메뉴 '성장 평가' 옆 주황 점: 선수 = 이번 달(또는 마저 낼 지난달) 안 냄 · 코치 = 검토 대기 있음
-export async function refreshIdpFlag() {
+let flagAt = 0; let flagKey = '';
+export async function refreshIdpFlag(fresh = false) {
   if (!state.team || !hasFeature('proto3')) { setFlag('/idp', false); return; }
+  // 화면을 옮길 때마다 부르지만, 실제로 다시 세는 건 3분에 한 번 (제출 · 확정하면 바로)
+  const k = `${state.team.id}:${state.user?.uid}`;
+  if (fresh) dropIdpMemo();
+  else if (k === flagKey && Date.now() - flagAt < MEMO_MS) return;
+  flagKey = k; flagAt = Date.now();
   try {
     if (isCoach()) { const t = await teamStatus(); setFlag('/idp', t.waiting > 0); }
     else {

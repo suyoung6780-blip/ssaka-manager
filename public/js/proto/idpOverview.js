@@ -1,5 +1,5 @@
 // 시제품 3.0: 성장 평가 '한눈에' — 모든 선수의 OVR · 이번 달 자기평가 · 몸 기록 · 일지 · 컨디션 · 자동 정리 한 줄을 데이터실처럼 한 화면에
-import { db, collection, getDocs } from '../fb.js';
+import { db, collection, getDocs, query, where } from '../fb.js';
 import { state } from '../store.js';
 import { esc } from '../ui.js';
 import * as I from './idp.js';
@@ -8,10 +8,17 @@ import { buildDigest } from './digest.js';
 
 const LV = { bad: ['먼저 볼 선수', 'bad'], warn: ['살펴볼 선수', 'warn'], ok: ['좋아요', 'ok'], none: ['기록 부족', 'none'] };
 
-export async function loadTeamLogs() {
+// 읽기 아끼기: 예전엔 팀 일지 전체(지금까지 쓴 모든 날)를 화면 열 때마다 읽었음 → 최근 70일만 (자동 정리는 최근 30일 + 그 전 30일을 봄) · 5분 동안 기억
+let teamLogsMemo = null; // { k, at, p }
+export function loadTeamLogs() {
   const t = state.team.id;
-  const [ls, ms] = await Promise.all([getDocs(collection(db, 'teams', t, 'logs')).catch(() => null), getDocs(collection(db, 'teams', t, 'matches')).catch(() => null)]);
-  return { logs: ls ? ls.docs.map((d) => d.data()) : [], matches: ms ? ms.docs.map((d) => ({ id: d.id, ...d.data() })) : [] };
+  if (teamLogsMemo && teamLogsMemo.k === t && Date.now() - teamLogsMemo.at < 5 * 60e3) return teamLogsMemo.p;
+  const x = new Date(); x.setDate(x.getDate() - 70);
+  const from = `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`;
+  const p = Promise.all([getDocs(query(collection(db, 'teams', t, 'logs'), where('date', '>=', from))).catch(() => null), getDocs(collection(db, 'teams', t, 'matches')).catch(() => null)])
+    .then(([ls, ms]) => ({ logs: ls ? ls.docs.map((d) => d.data()) : [], matches: ms ? ms.docs.map((d) => ({ id: d.id, ...d.data() })) : [] }));
+  teamLogsMemo = { k: t, at: Date.now(), p };
+  return p;
 }
 
 // rows: 선수마다 한눈에 볼 숫자 · 상태 · 이유

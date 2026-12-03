@@ -5,7 +5,7 @@ import { db, collection, doc, getDoc, getDocs, setDoc, addDoc, query, where, ser
 import { esc, toast, fail, pageHead, empty, confirmBox } from '../ui.js';
 import { state, isCoach, go, hasFeature } from '../store.js';
 import * as I from '../proto/idp.js';
-import { loadCfg, refreshIdpFlag } from '../proto/idpStatus.js';
+import { loadCfg, refreshIdpFlag, dropIdpMemo } from '../proto/idpStatus.js';
 import { loadLinks, hubHtml, monthLinkRows } from '../proto/links.js';
 import { seasonData, mountSeason } from '../proto/seasonStats.js';
 import { buildDigest, digestHtml, bodyOf } from '../proto/digest.js';
@@ -43,6 +43,7 @@ async function historyOf(id) {
 }
 
 export async function page(el, params = {}) {
+  state.cleanup.push(() => dropIdpMemo()); // 성장 평가에서 쓰거나 고친 것은 나가면 첫 화면 · 메뉴 점에 바로
   if (!hasFeature('proto3')) { el.innerHTML = empty('IDP 시제품은 이 팀에서 아직 켜지지 않았어요.'); return; }
   ptab = 'sum';
   try { const t = sessionStorage.getItem('ssaka.idp.tab'); if (t) { sessionStorage.removeItem('ssaka.idp.tab'); ptab = t; } } catch { /* */ } // 홈 '시즌 기록 보기' 등에서 바로 그 칸
@@ -112,7 +113,7 @@ async function coachView(el, ym = NOW()) {
     if (!(await confirmBox(`${clean.length}명의 자기평가를 선수 답 그대로 확정할까요?`))) return;
     try {
       for (const r of clean) await confirmDoc(r.d, I.draftScores(r.d), {}, { feedback: r.d.coach?.feedback || '', what: 'batch-confirm' });
-      toast(`${clean.length}명을 확정했어요.`); refreshIdpFlag(); coachView(el, ym);
+      toast(`${clean.length}명을 확정했어요.`); refreshIdpFlag(true); coachView(el, ym);
     } catch (e) { fail(e); }
   });
 }
@@ -497,7 +498,7 @@ async function playerView(el, uid, ym = NOW()) {
       const b = bodyNow();
       await savePart({ status: 'submitted', submittedAt: new Date().toISOString(), ...(b ? { body: b } : {}) });
       await addDoc(hcol(cur.id), { by: uid, byName: me.name || '', at: new Date().toISOString(), what: 'submit', changes: [] }).catch(() => {});
-      toast('제출했어요. 코치님이 확인하면 능력치가 바뀌어요.'); refreshIdpFlag(); playerView(el, uid, ym);
+      toast('제출했어요. 코치님이 확인하면 능력치가 바뀌어요.'); refreshIdpFlag(true); playerView(el, uid, ym);
     } catch (e) { fail(e); }
   });
   // 코치 검토
@@ -522,7 +523,7 @@ async function playerView(el, uid, ym = NOW()) {
       const gab = box.querySelector('[data-gab]').value;
       try {
         await confirmDoc(cur, scores, reasons, { feedback: box.querySelector('[data-fb]').value.trim(), goalHint: gab ? { ab: gab, text: box.querySelector('[data-gtext]').value.trim() } : null });
-        toast('확정했어요. 선수 화면에도 바로 보여요.'); refreshIdpFlag(); playerView(el, uid, ym);
+        toast('확정했어요. 선수 화면에도 바로 보여요.'); refreshIdpFlag(true); playerView(el, uid, ym);
       } catch (e) { fail(e); }
     };
   }

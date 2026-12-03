@@ -579,7 +579,7 @@ const snapDoc = (path) => ({ id: path.split('/').pop(), ref: { path, kind: 'doc'
 // keep Timestamp methods through structuredClone
 const fixTs = (o) => { if (o && typeof o === 'object') for (const k in o) { if (o[k] && o[k]._ms !== undefined) o[k] = Timestamp.fromMillis(o[k]._ms); else fixTs(o[k]); } return o; };
 const sd = (path) => { const s = snapDoc(path); const d = s.data; s.data = () => fixTs(d()); return s; };
-export const getDoc = async (r) => sd(r.path);
+export const getDoc = async (r) => { cnt(1, r.path); return sd(r.path); };
 export const where = (f, op, v) => ({ t: 'w', f, op, v }); export const orderBy = (f, dir = 'asc') => ({ t: 'o', f, dir }); export const limit = (n) => ({ t: 'l', n });
 export const query = (c, ...cs) => ({ ...c, cs });
 const val = (v) => (v && v._ms !== undefined ? v._ms : v);
@@ -594,7 +594,9 @@ function run(q) {
   const docs = rows.map(sd);
   return { docs, empty: !docs.length, size: docs.length };
 }
-export const getDocs = async (q) => run(q);
+// 시험용: 읽은 문서 수 세기 (어느 화면이 많이 읽는지)
+const cnt = (n, p) => { const R = (globalThis.__reads ||= { n: 0, by: {} }); R.n += n; const k = p.split('/').filter((x, i) => i % 2 === 0).join('/'); R.by[k] = (R.by[k] || 0) + n; };
+export const getDocs = async (q) => { const r = run(q); cnt(Math.max(1, r.size), q.path); return r; };
 export const onSnapshot = (q, cb) => { setTimeout(() => cb(run(q)), 0); return () => {}; };
 const merge = (a, b) => { for (const k in b) { if (b[k] && typeof b[k] === 'object' && !Array.isArray(b[k]) && b[k]._ms === undefined && a[k] && typeof a[k] === 'object') merge(a[k], b[k]); else a[k] = b[k]; } return a; };
 export const setDoc = async (r, d, o) => { store.set(r.path, o?.merge && store.has(r.path) ? merge(store.get(r.path), d) : d); saveProfiles(); saveP3(); };

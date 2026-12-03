@@ -5888,3 +5888,5 @@ html:has(.studio.st-full) .modal-wrap, html:has(.studio.st-phone) .modal-wrap, h
 /* 락커룸 시즌 카드 */
 .sp-card .row { gap: 8px; flex-wrap: wrap; }
 .season-empty { margin: -4px 0 12px; }
+/* 아주 작은 폰(높이 600 이하): 일지 마지막 장 간격 줄이기 */
+@media (max-height: 600px) { .ez .ez-idp { margin-top: 4px; padding: 7px 10px; } .ez .ez-done { margin: 0 0 4px; } }
