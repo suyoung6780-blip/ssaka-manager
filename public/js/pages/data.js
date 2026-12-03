@@ -216,6 +216,31 @@ function aiCard(players, report, to, coach) {
   </section>`;
 }
 
+// ───────── 부상 · 휴식으로 쉰 날 (일지 첫 장 [부상 · 휴식]) + 아프다고 적은 날 ─────────
+const REST_T = { injury: '부상', sick: '아파서', rest: '휴식' };
+const restOf = (l) => (l.rest ? REST_T[l.rest] || '휴식' : l.absent ? '불참' : '');
+function restCard(players, logs) {
+  const rows = players.map((p) => {
+    const mine = logs.filter((l) => l.uid === p.id);
+    const off = mine.filter((l) => l.rest || l.absent);
+    const sore = mine.filter((l) => (+l.injury || 0) > 0 || l.hurt); // 보통 훈련 · 경기 일지에 적은 부상도 · '오늘 다쳤나요'도 같이
+    if (!off.length && !sore.length) return null;
+    const cnt = Object.entries(off.reduce((a, l) => { const k = restOf(l); a[k] = (a[k] || 0) + 1; return a; }, {}));
+    const parts = Object.entries([...off, ...sore].map((l) => (l.injuryPart || '').trim()).filter(Boolean).reduce((a, x) => { a[x] = (a[x] || 0) + 1; return a; }, {})).sort((a, b) => b[1] - a[1]);
+    const last = [...off, ...sore].sort((a, b) => (a.date < b.date ? 1 : -1))[0];
+    const maxInj = Math.max(0, ...sore.map((l) => +l.injury || 0));
+    return { p, off: off.length, cnt, parts, last, maxInj };
+  }).filter(Boolean).sort((a, b) => b.off - a.off || b.maxInj - a.maxInj);
+  const tot = logs.filter((l) => l.rest || l.absent).reduce((a, l) => { const k = restOf(l); a[k] = (a[k] || 0) + 1; return a; }, {});
+  return `<section class="card dr-rest"><h3>부상 · 휴식 기록 <small class="muted">이 기간 · 선수가 일지 첫 장에서 [부상 · 휴식]을 고르거나 아프다고 적은 날</small></h3>
+    ${rows.length ? `<p class="small">${Object.entries(tot).map(([k, n]) => `${k} <b>${n}일</b>`).join(' · ') || '쉰 날 없음'} <span class="muted">· 아프다고 적은 선수 ${rows.filter((r) => r.maxInj > 0).length}명</span></p>
+    <div class="tbl-wrap"><table class="tbl dr-rest-t"><tr><th>선수</th><th>쉰 날</th><th>아픈 곳</th><th>가장 아팠던 정도</th><th>마지막 기록</th></tr>
+    ${rows.map((r) => `<tr><td><b>${r.p.number ? `${esc(r.p.number)} ` : ''}${esc(r.p.name || '')}</b></td><td>${r.cnt.map(([k, n]) => `${k} ${n}`).join(' · ') || '-'}</td>
+      <td>${r.parts.slice(0, 3).map(([x, n]) => `${esc(x)}${n > 1 ? ` ×${n}` : ''}`).join(' · ') || '-'}</td><td class="${r.maxInj >= 5 ? 'hot' : ''}">${r.maxInj ? `${r.maxInj}/10` : '-'}</td>
+      <td class="dr-rest-last">${esc(r.last.date.slice(5).replace('-', '/'))} ${esc([restOf(r.last) || (r.last.hurt ? `${r.last.hurt === 'match' ? '경기' : '훈련'} 중 부상` : `부상도 ${r.last.injury}`), r.last.restNote || r.last.absentReason || r.last.injuryPart || ''].filter(Boolean).join(' · ').slice(0, 60))}</td></tr>`).join('')}</table></div>`
+    : '<p class="muted small">이 기간에는 쉬거나 아프다고 적은 선수가 없어요.</p>'}</section>`;
+}
+
 // ───────── 팀 전체 ─────────
 function teamView(box, ctx) {
   const { players, logs, dates, byKey, mets, report, to, coach } = ctx;
@@ -244,6 +269,7 @@ function teamView(box, ctx) {
       </article>`;
     }).join('')}</div>
     ${sorted.length > 8 ? `<div class="row center"><button type="button" class="btn ghost sm" data-allp>${allPlayers ? '접기 ▴' : `선수 ${sorted.length - 8}명 더 보기 ▾`}</button></div>` : ''}
+    ${coach ? restCard(players, logs) : ''}
     <h3 class="dr-h">항목별 그래프</h3>
     <div class="chips wrap">${mets.map(([k, l]) => `<button class="chip ${k === metric ? 'on' : ''}" data-met="${k}">${l}</button>`).join('')}</div>
     <section class="card"><h3>${label} <small class="muted">날짜별 팀 평균</small></h3>
@@ -308,7 +334,7 @@ function playerView(box, ctx) {
   const { players, logs, dates, byKey, mets, coach, report, to, emb } = ctx;
   const p = players.find((x) => x.id === who) || players[0];
   const mine = dates.map((d) => byKey[`${p.id}_${d}`]);
-  const hurts = mine.filter((l) => l && (l.injury || 0) > 0);
+  const hurts = mine.filter((l) => l && ((l.injury || 0) > 0 || l.rest || l.absent));
   const items = report[p.id];
   const lv = levelOf(items);
   const grp = (g) => GROUPS.find(([k]) => k === g);
@@ -327,8 +353,8 @@ function playerView(box, ctx) {
       if (coach) series.push({ pts: dates.map((d) => avg(logs.filter((x) => x.date === d).map((x) => val(x, k)).filter((v) => v != null))), color: 'rgba(160,160,160,.9)', dash: true });
       return `<section class="card"><div class="card-head"><h4>${l}</h4><b class="dr-avg">${a == null ? '-' : k === 'sleep' || k === 'load' || k === 'trainMin' ? Math.round(a) : a}<i>${unit}</i></b></div>${lineChart(dates, series, max, true)}</section>`;
     }).join('')}</div>`}
-    <section class="card"><h3>부상 · 통증 기록</h3>
-      ${hurts.length ? `<ul class="list">${hurts.reverse().map((l) => `<li><span>${esc(l.date)}</span><strong class="${l.injury >= 5 ? 'hot' : ''}">부상도 ${l.injury}</strong><span>${esc(l.injuryPart || '')}</span></li>`).join('')}</ul>` : '<p class="muted">이 기간에는 부상 · 통증 기록이 없어요.</p>'}</section>`;
+    <section class="card"><h3>부상 · 휴식 · 통증 기록</h3>
+      ${hurts.length ? `<ul class="list">${hurts.reverse().map((l) => `<li><span>${esc(l.date)}</span><strong class="${l.injury >= 5 ? 'hot' : ''}">${restOf(l) ? `${restOf(l)}${l.injury ? ` · 부상도 ${l.injury}` : ''}` : `부상도 ${l.injury}`}</strong><span>${esc([l.injuryPart, l.restNote].filter(Boolean).join(' · '))}</span></li>`).join('')}</ul>` : '<p class="muted">이 기간에는 부상 · 통증 기록이 없어요.</p>'}</section>`;
   box.querySelector('[data-who]')?.addEventListener('change', (e) => { who = e.target.value; playerView(box, ctx); });
   box.querySelectorAll('[data-pv]').forEach((b) => (b.onclick = () => { pview = b.dataset.pv; try { localStorage.setItem(PV_KEY, pview); } catch { /* */ } playerView(box, ctx); }));
 }

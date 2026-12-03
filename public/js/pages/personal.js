@@ -70,6 +70,8 @@ export function profile(el) {
 // ───────── 오늘 기록 (자각도 · 취침시간 · 컨디션 · 부상도 · 일지) ─────────
 // 듀얼: 개인 계정에는 일지 글(배운 점 · 세션 · 장면 그림 등)은 빼고, 기록으로 쌓을 수 있는 숫자만 올림
 //  컨디션 · 자각도 · 수면 · 부상 · 훈련 시간 · 키 · 몸무게 + 경기(상대 · 점수 · 출전 시간 · 골 · 도움 개수 · 평점)
+// 부상 · 휴식으로 쉰 날 (쉬운 쓰기 첫 장에서 고름) — 짧게: 이유 · 한 줄 · 컨디션 · 잠 · 아픈 정도
+export const REST = { injury: '부상', sick: '아파서', rest: '휴식' };
 const RECORD_KEYS = ['date', 'uid', 'name', 'kind', 'condition', 'rpe', 'injury', 'hurt', 'sleep', 'sleepMin', 'bedtime', 'wakeTime', 'sleepQ', 'trainMin', 'absent', 'height', 'weight', 'submitted'];
 const MATCH_KEYS = ['opponent', 'type', 'gf', 'ga', 'minutes', 'position', 'rating'];
 // 개인 계정 칸에 올리기: 숫자 기록(+ share 면 일지 글까지)으로 통째로 바꿈 — 보호자가 단 한마디 · 확인 표시는 그대로 둠
@@ -292,6 +294,9 @@ export async function daily(el, _p, date0) {
     <div class="dbody">
       <section class="card" data-sec="body">
         <h3 class="dsec-h"><b>1</b>몸 상태</h3>
+        <div data-ez="rest" class="rest-box" ${l.rest ? '' : 'hidden'}><input type="hidden" name="restOn" value="${l.rest ? '1' : ''}">
+          <h4>오늘 쉰 이유</h4><div class="pick-chips rest-pick">${Object.entries(REST).map(([v, t]) => `<label><input type="radio" name="rest" value="${v}" ${l.rest === v ? 'checked' : ''}><span>${t}</span></label>`).join('')}</div>
+          <label class="rest-note">코치님께 한 줄 <small class="muted">(어디가 어떤지 · 병원 · 언제 복귀)</small><textarea name="restNote" rows="3" placeholder="예) 발목이 부어서 병원 다녀왔어요. 이번 주는 쉬어요.">${esc(l.restNote || '')}</textarea></label></div>
         <div data-ez="cond"><h4 data-ezq>오늘 컨디션</h4>
         ${scale('condition', 5, l.condition, CONDITION)}</div>
         <div data-ez="sleep"><div class="grid2">
@@ -585,6 +590,9 @@ export async function daily(el, _p, date0) {
   const uniq = (a) => [...new Map(a.filter((x) => x.name).map((x) => [x.name, x])).values()];
   mountEasy(el, form, {
     date, dateLabel: fmtDay(date), submitted: !!l.submitted,
+    // 첫 장 '오늘은 무엇을 했어요?' — 이미 골랐거나 써 둔 날이면 건너뜀 · 앱이 아는 오늘 일정은 힌트로
+    kindChosen: !!(dailyTab[date] || l.kind || l.rest), restInit: !!l.rest, matchDay: isMatchDay, trainDay: hasPlan,
+    kindHint: isMatchDay ? `오늘 일정에 경기가 있어요${matchSched[0]?.title ? ` · ${matchSched[0].title}` : games[0]?.opponent ? ` · vs ${games[0].opponent}` : ''}` : hasPlan ? '코치님이 올린 오늘 훈련이 있어요' : '',
     coach: uniq(plans.flatMap((p) => (p.blocks || []).map((b) => ({ name: (b.name || '').trim(), prog: progMap[b.programId] || null, desc: b.desc || '' })))),
     recent: uniq(myLogs.filter((x) => x.date !== date).flatMap((x) => Object.values(x.sessions || {}).map((v) => ({ name: (v.name || '').trim() })))).slice(0, 8),
     progs: uniq(programs.map((p) => ({ name: (p.title || '').trim(), prog: p }))).slice(0, 12),
@@ -610,6 +618,8 @@ export async function daily(el, _p, date0) {
     e.preventDefault();
     const submit = !!e.submitter?.hasAttribute('data-submit');
     const d = formData(form);
+    const restDay = d.restOn === '1'; delete d.restOn; // 부상 · 휴식으로 쉰 날
+    if (restDay) d.kind = 'train';
     // 경기 일지 모으기
     const match = {};
     for (const [k, v] of Object.entries(d)) {
@@ -665,7 +675,7 @@ export async function daily(el, _p, date0) {
       }
     }
     // 제출할 때: 쓴 훈련마다 작전판 그림은 필수
-    if (submit && d.kind !== 'match') {
+    if (submit && d.kind !== 'match' && !restDay) {
       const noPad = Object.entries(sess).find(([, v]) => !(v.pad?.items || []).length && !v.gk3d); // 3D (GK)로 그렸으면 됨
       if (noPad) {
         const card = el.querySelector(`[data-skey="${noPad[0]}"]`);
@@ -693,6 +703,11 @@ export async function daily(el, _p, date0) {
     // 고른 일지만 남김 (다른 쪽은 지움)
     if (d.kind === 'match') Object.assign(data, { sessions: null, training: null, good: null, improve: null, goalScore: null, learned: null, tomorrow: null });
     else data.match = null;
+    // 쉰 날: 훈련 · 경기 내용 없이 이유 · 한 줄만 (코치 일지 검사 · 데이터실에는 '불참 · 이유'로 보임)
+    if (restDay) {
+      const why = REST[d.rest] || REST.rest; const note = (d.restNote || '').trim();
+      Object.assign(data, { rest: d.rest || 'rest', restNote: note, absent: true, absentReason: [why, note].filter(Boolean).join(' · '), trainMin: 0, rpe: null, sessions: null, match: null, hurt: '', hurtWhen: '' });
+    } else Object.assign(data, { rest: null, restNote: null });
     // 저장하는 동안: 두 번 누르지 않게 버튼을 막고 '저장 중' 표시 (휴대폰 인터넷이 느릴 때 멈춘 것처럼 보이지 않게)
     const btns = [...form.querySelectorAll('.daily-save .btn')];
     const label = e.submitter?.textContent;

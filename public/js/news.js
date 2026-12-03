@@ -101,7 +101,7 @@ export function startNews() {
   if (isCoach()) {
     // 일지검사: 새로 제출된 일지 (누가 · 무슨 일지)
     watch('/journal-check', query(collection(db, 'teams', tid, 'logs'), orderBy('submittedAt', 'desc'), limit(10)), (d) => (d.submitted ? ms(d.submittedAt) : 0),
-      (d) => `${d.name || '선수'} ${d.kind === 'match' ? '경기' : '훈련'} 일지 제출 · ${md(d.date)}${d.hurt || (+d.injury || 0) >= 5 ? ' · 부상 주의' : ''}`,
+      (d) => `${d.name || '선수'} ${d.rest ? '부상 · 휴식' : d.kind === 'match' ? '경기' : '훈련'} 일지 제출 · ${md(d.date)}${d.hurt || (+d.injury || 0) >= 5 ? ' · 부상 주의' : ''}`,
       () => '#/journal-check');
   } else {
     // 오늘 기록: 코치가 검사 · 코멘트를 남김

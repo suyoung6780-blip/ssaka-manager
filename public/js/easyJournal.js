@@ -45,11 +45,16 @@ export function mountEasy(el, form, o) {
   const top = document.createElement('div'); top.className = 'ez-top';
   const nav = document.createElement('div'); nav.className = 'ez-nav';
   let steps = []; let i = 0;
+  let kindPicked = !!o.kindChosen;
+  let restOn = !!o.restInit; // 부상 · 휴식으로 쉰 날: 짧은 일지
+  const restBox = form.querySelector('[data-ez="rest"]'); // 훈련 · 경기를 골랐는지 (안 골랐으면 첫 장에서 [다음] 대신 고르기)
 
   // 지금 일지에 맞는 장 목록 (훈련 수 · 다쳤는지에 따라 달라짐)
   const build = () => {
     const has = (k) => !!form.querySelector(`[data-ez="${k}"]`);
     const out = [
+      { id: 'kind', q: '오늘은 무엇을 했어요?', sub: '고르면 그에 맞는 일지로 이어져요' },
+      ...(restOn ? [{ id: 'rest', q: '오늘 왜 쉬었어요?', sub: '고르고 코치님께 한 줄 남겨요' }] : []),
       { id: 'cond', q: '오늘 몸 상태는 어때요?' },
       { id: 'sleep', q: '어젯밤 몇 시에 자고, 몇 시에 일어났어요?' },
       ...(has('well') ? [{ id: 'well', q: kindNow() === 'match' ? '오늘 몸 기록' : '오늘 운동은 몇 분 했어요?' }, { id: 'sleepq', q: '어젯밤 얼마나 푹 잤어요?' }] : []),
@@ -58,6 +63,9 @@ export function mountEasy(el, form, o) {
       ...(+form.querySelector('[name=injury]:checked')?.value > 0 || form.querySelector('[name=hurt]:checked')?.value ? [{ id: 'part', q: '어디가 아파요?', sub: '눌러서 고르거나 직접 적어요' }] : []),
       ...(form.querySelector('[data-rpe-box]')?.hidden ? [] : [{ id: 'rpe', q: `오늘 ${kindNow() === 'match' ? '경기' : '훈련'}, 얼마나 힘들었어요?` }]),
     ];
+    if (restOn) { // 쉰 날: 아픈 정도 · 어디가 아픈지만 더 묻고 끝
+      return [...out.filter((s) => ['kind', 'rest', 'cond', 'sleep', 'inj', 'part'].includes(s.id)), { id: 'send', q: '다 썼어요! 확인하고 보내요' }];
+    }
     if (kindNow() === 'match') { // 경기 일지
       const played = form.querySelector('[name=m_played]:checked')?.value;
       out.push({ id: 'mplay', q: '오늘 경기에 뛰었어요?', sub: '안 뛰었으면 밖에서 본 장면을 적어요.' });
@@ -182,16 +190,16 @@ export function mountEasy(el, form, o) {
       form.querySelectorAll(`[data-ez="${st.id}"]`).forEach((x) => { decorate(x); x.classList.add('ez-cur'); });
     }
     // 확인 장: 꼭 필요한 것 중 빠진 곳만 (컨디션 · 잠 · 뛰었는지 · 뛴 시간 · 훈련 이름 · 그림) — 목록이 길어 끌어내리지 않게
-    const miss = st.id === 'send' ? steps.slice(0, -1).map((s, n) => ({ s, n })).filter(({ s }) => (['cond', 'sleep', 'mplay', 'mmin'].includes(s.id) || ['what', 'pad'].includes(s.part)) && !filled(s)) : [];
+    const miss = st.id === 'send' ? steps.slice(0, -1).map((s, n) => ({ s, n })).filter(({ s }) => (['cond', 'sleep', 'mplay', 'mmin', 'rest'].includes(s.id) || ['what', 'pad'].includes(s.part)) && !filled(s)) : [];
     const sendList = st.id === 'send' ? `<p class="ez-done">${steps.length - 1 - miss.length} / ${steps.length - 1}장 썼어요${miss.length ? ` · 빈 곳 ${miss.length}` : ' · 빠진 곳 없어요'}</p>${miss.length ? `<div class="ez-sum">${miss.slice(0, 4).map(({ s, n }) => `<button type="button" data-ez-go="${n}"><span>${esc(s.q)}</span><em>쓰러 가기</em></button>`).join('')}${miss.length > 4 ? `<small class="ez-more">그 밖에 ${miss.length - 4}곳</small>` : ''}</div>` : ''}${idpNudge ? `<a class="ez-idp" href="#/idp">${esc(idpNudge)}</a>` : ''}<button type="button" class="ez-link" data-ez-go="0">처음부터 다시 보기</button>` : '';
-    top.innerHTML = `<div class="ez-row"><span class="ez-date">${kindNow() === 'match' ? '경기' : '훈련'} 일지 · ${esc(o.dateLabel)}</span><span class="ez-count">${i + 1} / ${steps.length}</span><button type="button" class="ez-full" data-ez-off>전체 보기</button></div>
+    top.innerHTML = `<div class="ez-row"><span class="ez-date">${st.id === 'kind' && !kindPicked ? '오늘' : restOn ? '부상 · 휴식' : kindNow() === 'match' ? '경기' : '훈련'} 일지 · ${esc(o.dateLabel)}</span><span class="ez-count">${st.id === 'kind' && !kindPicked ? '' : `${i + 1} / ${steps.length}`}</span><button type="button" class="ez-full" data-ez-off>전체 보기</button></div>
       <div class="ez-bar"><i style="width:${Math.round(((i + 1) / steps.length) * 100)}%"></i></div>
       <h2 class="ez-q">${esc(st.q)}</h2>${st.sub ? `<p class="ez-sub">${esc(st.sub)}</p>` : ''}
-      ${i === 0 ? `<button type="button" class="ez-link" data-ez-kind>${kindNow() === 'match' ? '오늘은 훈련이었어요 · 훈련 일지 쓰기' : '오늘은 경기였어요 · 경기 일지 쓰기'}</button>` : ''}${
+      ${st.id === 'kind' ? `<div class="ez-kinds">${[['train', '훈련', '훈련 일지 쓰기', o.trainDay], ['match', '경기', '경기 일지 쓰기', o.matchDay], ['rest', '부상 · 휴식', '쉰 이유만 짧게', false]].map(([k, t, s, on]) => `<button type="button" class="ez-kindb ${k === 'rest' ? 'wide' : ''} ${kindPicked && (restOn ? k === 'rest' : k !== 'rest' && kindNow() === k) ? 'on' : ''}" data-ez-pick="${k}"><b>${t}</b><small>${s}</small>${on ? '<em>오늘 일정</em>' : ''}</button>`).join('')}</div>${o.kindHint ? `<p class="ez-sub ez-khint">${esc(o.kindHint)}</p>` : ''}` : ''}${
       st.last && st.scene && form.querySelector('[data-add-scene3d]') ? '<button type="button" class="ez-link" data-ez-more3>3D (GK) 장면으로 하나 더</button>' : ''}${sendList}`;
     nav.innerHTML = `<button type="button" class="btn ghost" data-ez-prev ${i === 0 ? 'disabled' : ''}>이전</button>${
       st.last ? `<button type="button" class="btn ghost" data-ez-more>${st.scene ? '장면 더 있어요' : '훈련 더 있어요'}</button>` : ''}${
-      st.id === 'send' ? '' : `<button type="button" class="btn" data-ez-next>${steps[i + 1]?.id === 'send' ? '다 썼어요' : '다음'}</button>`}`;
+      st.id === 'send' || (st.id === 'kind' && !kindPicked) ? '' : `<button type="button" class="btn" data-ez-next>${steps[i + 1]?.id === 'send' ? '다 썼어요' : '다음'}</button>`}`;
     nav.classList.toggle('three', !!st.last);
     window.scrollTo({ top: 0 });
   };
@@ -203,6 +211,8 @@ export function mountEasy(el, form, o) {
       if (s.part === 'pad') return s.scene || s.card.classList.contains('mj-scene') ? o.hasScenePad(s.card) : o.hasPad(s.card);
       return val(`[data-ezp="${s.part}"] textarea, [data-ezp="${s.part}"] input`, s.card);
     }
+    if (s.id === 'kind') return true;
+    if (s.id === 'rest') return !!form.querySelector('[name=rest]:checked');
     if (s.id === 'sleep') return !!(form.bedtime?.value && form.wakeTime?.value);
     if (s.id === 'mmin') return [...form.querySelectorAll('[data-prow]:not([hidden]) input')].every((x) => x.value !== '');
     return val(`[data-ez="${s.id}"] input, [data-ez="${s.id}"] textarea`);
@@ -214,7 +224,7 @@ export function mountEasy(el, form, o) {
     drawSwitch();
     const saved = ss.get(POS(o.date)); steps = build();
     const at = steps.findIndex((s) => s.id === saved);
-    show(at >= 0 ? at : o.submitted ? steps.length - 1 : 0);
+    show(at >= 0 ? at : o.submitted ? steps.length - 1 : kindPicked ? 1 : 0);
   };
   const stop = (remember) => {
     if (remember) ls.set(OFF, '1');
@@ -224,7 +234,7 @@ export function mountEasy(el, form, o) {
   };
 
   el.addEventListener('click', (e) => {
-    const b = e.target.closest('[data-ez-prev], [data-ez-next], [data-ez-off], [data-ez-go], [data-ez-more], [data-ez-more3], [data-ez-kind]');
+    const b = e.target.closest('[data-ez-prev], [data-ez-next], [data-ez-off], [data-ez-go], [data-ez-more], [data-ez-more3], [data-ez-kind], [data-ez-pick]');
     if (!b || !el.classList.contains('ez')) return;
     if (b.hasAttribute('data-ez-prev')) show(i - 1);
     else if (b.hasAttribute('data-ez-next')) show(i + 1);
@@ -236,6 +246,12 @@ export function mountEasy(el, form, o) {
       add?.click();
       const last = [...form.querySelectorAll(m ? '[data-scenes] .mj-scene' : '[data-mysess] .sess.mine')].pop();
       steps = build(); show(steps.findIndex((s) => s.card === last && s.part === (m ? 'pad' : 'what')));
+    } else if (b.hasAttribute('data-ez-pick')) {
+      const k = b.dataset.ezPick; restOn = k === 'rest';
+      if (restBox) { restBox.hidden = !restOn; form.restOn.value = restOn ? '1' : ''; if (!restOn) form.querySelectorAll('[name=rest]').forEach((x) => { x.checked = false; }); }
+      const r = form.querySelector(`[name=kind][value=${restOn ? 'train' : k}]`);
+      if (r && !r.checked) { r.checked = true; r.dispatchEvent(new Event('change', { bubbles: true })); }
+      kindPicked = true; show(1);
     } else if (b.hasAttribute('data-ez-kind')) {
       const r = form.querySelector(`[name=kind][value=${kindNow() === 'match' ? 'train' : 'match'}]`);
       if (r) { r.checked = true; r.dispatchEvent(new Event('change', { bubbles: true })); }
