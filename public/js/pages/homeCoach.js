@@ -166,7 +166,11 @@ export function nowCard(box, { desk, players, todaySubmitted, waitingN = 0, idp 
   if (qs.length) rows.push({ lv: 'hot', k: `답 안 한 질문 ${qs.length}`, t: `<b>${pName(qs[0].uid, qs[0].name)}</b> <span>"${esc(cut(qs[0].ask, 34))}"</span>`, btn: '답하기', q: qs[0] });
   if (hurtNow.length || watch.length) rows.push({ lv: hurtNow.length ? 'hot' : 'warn', k: `부상 · 주의 ${hurtNow.length + watch.length}`, t: [...hurtNow.map((x) => `<b>${pName(x.uid, x.name)} 부상</b>`), ...watch.map((x) => `${pName(x.uid, x.name)} <span>${esc(x.why[0])}</span>`)].slice(0, 3).join(' · '), btn: '선수 상태', href: '#/data' });
   if (players) rows.push({ lv: '', k: '일지 검사', t: `오늘 <b>${todaySubmitted}명</b> 제출 <span>· ${Math.max(0, players - todaySubmitted)}명 아직</span>`, btn: '일지검사', href: '#/journal-check' });
-  if (idp && idp.waiting) rows.push({ lv: '', k: '성장 평가', t: `자기평가 <b>${idp.waiting}명</b> 확정 기다림 <span>· 제출 ${idp.sub}/${idp.total}</span>`, btn: '확정하기', href: '#/idp' });
+  // 성장 평가: 매달 1일부터 이번 달 확정이 다 끝날 때까지 (선수 자기평가 → 코치 확정으로 최신화)
+  if (idp && idp.total && idp.confirmed < idp.total) {
+    const mm = +String(idp.ym || '').slice(5, 7) || (new Date().getMonth() + 1);
+    rows.push({ lv: idp.waiting ? 'warn' : '', k: '성장 평가', t: idp.waiting ? `${mm}월 자기평가 <b>${idp.waiting}명</b> 확정 기다림 <span>· 확정 ${idp.confirmed}/${idp.total} · 제출 ${idp.sub}/${idp.total}</span>` : `${mm}월 성장 평가 최신화 <span>· 확정 ${idp.confirmed}/${idp.total} · 선수 제출 ${idp.sub}/${idp.total}${idp.dday ? ` · 마감 ${esc(String(idp.dday))}` : ''}</span>`, btn: idp.waiting ? '확정하기' : '성장 평가', href: '#/idp' });
+  }
   if (gathered) rows.push({ lv: '', k: '모은 경기', t: `선수 일지에서 모은 경기 <b>${gathered}</b>`, btn: '확인하고 올리기', href: '#/records' });
   if (waitingN) rows.push({ lv: 'warn', k: '입장 승인', t: `승인 기다리는 사람 <b>${waitingN}명</b>`, btn: '승인하기', href: '#/locker' });
   const n = rows.filter((x) => x.lv || x.k !== '일지 검사').length;

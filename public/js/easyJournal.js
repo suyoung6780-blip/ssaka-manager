@@ -1,7 +1,7 @@
 // 휴대폰 쉬운 쓰기: 오늘 기록(훈련 일지)을 한 장에 질문 하나씩 넘기며 쓰기
 // 원래 일지 칸을 그대로 쓰고 지금 장에 해당하는 칸만 보여 줌 → 저장 · 제출 · 검사 · 작전판은 personal.js 그대로
 import { esc } from './ui.js';
-import { state } from './store.js';
+import { state, hasFeature, isCoach } from './store.js';
 
 const PHONE = '(max-width: 700px)';
 const OFF = 'ssaka-ez-off'; // 전체 보기를 고른 사람 (이 기기에서 기억)
@@ -34,6 +34,14 @@ export function mountEasy(el, form, o) {
     sw.querySelector('[data-ez-on]')?.addEventListener('click', () => { ls.set(OFF, null); start(); });
   };
 
+  // 이번 달 성장 평가(자기평가)를 아직 안 냈으면 마지막 장에 한 줄 (일지를 다 쓰고 나서 이어서 하게)
+  let idpNudge = '';
+  if (hasFeature('proto3') && !isCoach()) import('./proto/idpStatus.js').then((m) => m.playerStatus()).then((p) => {
+    const todo = !(p.st === 'submitted' || p.st === 'confirmed');
+    if (!todo && !p.grace) return;
+    idpNudge = todo ? `이번 달 자기평가도 아직이에요 (마감 ${p.deadline.getMonth() + 1}/${p.deadline.getDate()}) → 쓰러 가기` : '지난달 자기평가를 아직 안 냈어요 → 쓰러 가기';
+    if (steps[i]?.id === 'send') show(i);
+  }).catch(() => {});
   const top = document.createElement('div'); top.className = 'ez-top';
   const nav = document.createElement('div'); nav.className = 'ez-nav';
   let steps = []; let i = 0;
@@ -175,7 +183,7 @@ export function mountEasy(el, form, o) {
     }
     // 확인 장: 꼭 필요한 것 중 빠진 곳만 (컨디션 · 잠 · 뛰었는지 · 뛴 시간 · 훈련 이름 · 그림) — 목록이 길어 끌어내리지 않게
     const miss = st.id === 'send' ? steps.slice(0, -1).map((s, n) => ({ s, n })).filter(({ s }) => (['cond', 'sleep', 'mplay', 'mmin'].includes(s.id) || ['what', 'pad'].includes(s.part)) && !filled(s)) : [];
-    const sendList = st.id === 'send' ? `<p class="ez-done">${steps.length - 1 - miss.length} / ${steps.length - 1}장 썼어요${miss.length ? ` · 빈 곳 ${miss.length}` : ' · 빠진 곳 없어요'}</p>${miss.length ? `<div class="ez-sum">${miss.slice(0, 4).map(({ s, n }) => `<button type="button" data-ez-go="${n}"><span>${esc(s.q)}</span><em>쓰러 가기</em></button>`).join('')}${miss.length > 4 ? `<small class="ez-more">그 밖에 ${miss.length - 4}곳</small>` : ''}</div>` : ''}<button type="button" class="ez-link" data-ez-go="0">처음부터 다시 보기</button>` : '';
+    const sendList = st.id === 'send' ? `<p class="ez-done">${steps.length - 1 - miss.length} / ${steps.length - 1}장 썼어요${miss.length ? ` · 빈 곳 ${miss.length}` : ' · 빠진 곳 없어요'}</p>${miss.length ? `<div class="ez-sum">${miss.slice(0, 4).map(({ s, n }) => `<button type="button" data-ez-go="${n}"><span>${esc(s.q)}</span><em>쓰러 가기</em></button>`).join('')}${miss.length > 4 ? `<small class="ez-more">그 밖에 ${miss.length - 4}곳</small>` : ''}</div>` : ''}${idpNudge ? `<a class="ez-idp" href="#/idp">${esc(idpNudge)}</a>` : ''}<button type="button" class="ez-link" data-ez-go="0">처음부터 다시 보기</button>` : '';
     top.innerHTML = `<div class="ez-row"><span class="ez-date">${kindNow() === 'match' ? '경기' : '훈련'} 일지 · ${esc(o.dateLabel)}</span><span class="ez-count">${i + 1} / ${steps.length}</span><button type="button" class="ez-full" data-ez-off>전체 보기</button></div>
       <div class="ez-bar"><i style="width:${Math.round(((i + 1) / steps.length) * 100)}%"></i></div>
       <h2 class="ez-q">${esc(st.q)}</h2>${st.sub ? `<p class="ez-sub">${esc(st.sub)}</p>` : ''}

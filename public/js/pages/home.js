@@ -1,4 +1,5 @@
-import { homeIdpCard, teamStatus } from '../proto/idpStatus.js';
+import { homeIdpCard, teamStatus, playerIdpCta } from '../proto/idpStatus.js';
+import { seasonDue, seasonPopup } from '../proto/season.js';
 import * as GL from '../proto/goalLog.js'; // 시제품 3.0: 홈에 성장 평가 현황 (팀 기능 proto3일 때만)
 import { homePlayerHero } from '../proto/homeHero.js'; // 시제품 3.0: 선수 홈 맨 위 내 선수 카드
 import { FREE_MODE } from '../config.js';
@@ -8,7 +9,7 @@ import {
 } from '../fb.js';
 import { esc, fmtDate, todayStr, fail, toast, modal } from '../ui.js';
 import { createPad } from '../tactic.js';
-import { state, inTeam, isSquad, isCoach, isOwner, teamActive, teamPlan, role, freeMode, hasFeature, isPersonal, spaceKind } from '../store.js';
+import { state, inTeam, isSquad, isCoach, isOwner, teamActive, teamPlan, role, freeMode, hasFeature, isPersonal, spaceKind, seasonOf, curSeason } from '../store.js';
 import { feed, onFeed, markAllSeen } from '../news.js';
 
 // 듀얼: 클럽 팀 선수 홈 맨 위 — 개인 계정 연결 상태 (연결됐으면 늘 보이게)
@@ -332,7 +333,7 @@ function mountFeed(el) {
   state.cleanup.push(off);
   draw();
 }
-const KIND = { '/notice': '공지', '/schedule': '일정', '/meeting': '미팅', '/training': '훈련', '/analysis': '영상', '/goals': '목표', '/journal-check': '일지', '/daily': '일지', '/gamemodel': '게임모델', '/chat': '대화', '/match-notes': '경기' };
+const KIND = { '/idp': '성장 평가', '/me': '새 시즌', '/notice': '공지', '/schedule': '일정', '/meeting': '미팅', '/training': '훈련', '/analysis': '영상', '/goals': '목표', '/journal-check': '일지', '/daily': '일지', '/gamemodel': '게임모델', '/chat': '대화', '/match-notes': '경기' };
 
 // 정기결제 알림 (팀 대표만): 자동 결제 3일 전 · 결제 실패 · 예약 확인 필요
 async function subNotice(el) {
@@ -391,9 +392,9 @@ export async function render(el) {
     coach ? recentLogs(t.id) : null,
   ]);
 
-  const year = today.slice(0, 4);
+  const year = curSeason(); // 시즌 (코치가 다음 시즌으로 넘겼으면 그 시즌)
   const allMatches = m ? m.docs.map((d) => d.data()) : [];
-  const st = allMatches.length ? calcStats(allMatches.filter((x) => (x.date || '').startsWith(year))) : null;
+  const st = allMatches.length ? calcStats(allMatches.filter((x) => seasonOf(x.date) === year)) : null;
   const schedAll = sc ? sc.docs.map((d) => d.data()).filter((x) => !x.isNote) : [];
   const todays = schedAll.filter((x) => x.date === today).sort((a, b) => (a.time || '').localeCompare(b.time || ''));
   const wPlans = wkPlans ? wkPlans.docs.map((d) => d.data()) : [];
@@ -407,7 +408,7 @@ export async function render(el) {
   const stats = [
     ['오늘 일정', todays.length + plans.length ? `${todays.length + plans.length}건` : '없음', '/schedule'],
     ...(coach ? [['일지 제출', `${submitted.length}/${players.length}`, '/journal-check']] : []),
-    ...(st && st.games ? [[`${year} 성적`, `${st.w}승 ${st.d}무 ${st.l}패`, '/records']] : []),
+    ...(st && st.games ? [[`${year} 시즌`, `${st.w}승 ${st.d}무 ${st.l}패`, '/records']] : []),
   ];
 
   // ── 이번 주 한눈에 ──
@@ -499,6 +500,9 @@ export async function render(el) {
   void myCard; void hero;
   el.innerHTML = `${head}
   ${isSquad() ? dailyCta : ''}
+  ${isSquad() && seasonDue() ? `<button type="button" class="dcta todo idp-cta ns-cta" data-seasoncta><div><span class="eyebrow">NEW SEASON</span>
+    <strong>${curSeason()} 시즌 학년 · 등번호를 확인해 주세요</strong><small>지금 ${esc(state.profile?.grade || '학년 없음')} · ${state.profile?.number ? `${esc(state.profile.number)}번` : '등번호 없음'} · 바뀌어도 지난 기록은 그때 번호로 남아요</small></div><em>확인하기 →</em></button>` : ''}
+  ${isSquad() ? '<div data-idpcta></div>' : ''}
   ${parentBand()}
   <div data-answers></div>
   <div class="home-grid two">${todayCard}<div data-idp></div></div>
@@ -506,6 +510,8 @@ export async function render(el) {
   ${weekCard}
   ${bottom}`;
   mountFeed(el); scrollWeek(el);
+  playerIdpCta(el.querySelector('[data-idpcta]'));
+  el.querySelector('[data-seasoncta]')?.addEventListener('click', (e) => seasonPopup({ always: true, onDone: () => e.target.closest('[data-seasoncta]')?.remove() }));
   todoPad(el.querySelector('[data-todo]'));
   homeIdpCard(el.querySelector('[data-idp]'));
   el.querySelector('[data-plink]')?.addEventListener('click', () => import('./onboard.js').then((m) => m.parentCodeModal()));

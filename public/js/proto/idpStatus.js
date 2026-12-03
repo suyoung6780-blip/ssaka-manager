@@ -3,7 +3,7 @@ import { db, collection, doc, getDoc, getDocs, query, where } from '../fb.js';
 import { state, isCoach, hasFeature } from '../store.js';
 import { esc } from '../ui.js';
 import * as I from './idp.js';
-import { setFlag } from '../news.js';
+import { setFlag, setNews } from '../news.js';
 
 const col = () => collection(db, 'teams', state.team.id, 'idp');
 export async function loadCfg() {
@@ -46,7 +46,13 @@ export async function refreshIdpFlag() {
   if (!state.team || !hasFeature('proto3')) { setFlag('/idp', false); return; }
   try {
     if (isCoach()) { const t = await teamStatus(); setFlag('/idp', t.waiting > 0); }
-    else { const p = await playerStatus(); setFlag('/idp', !done(p.cur) || !!p.grace); }
+    else {
+      const p = await playerStatus(); const todo = !done(p.cur) || !!p.grace;
+      setFlag('/idp', todo);
+      // 새 소식: 매달 1일 0시에 '이번 달 자기평가가 열렸어요' (다 내면 사라짐)
+      const [y, m] = p.ym.split('-').map(Number);
+      setNews('/idp', todo ? [{ t: new Date(y, m - 1, 1).getTime(), text: !done(p.cur) ? `${I.ymLabel(p.ym)} 자기평가가 열렸어요 — 마감 ${p.deadline.getMonth() + 1}/${p.deadline.getDate()} · 지금 써요` : `${I.ymLabel(p.grace.ym)} 자기평가를 아직 안 냈어요 — ${I.GRACE_DAY}일까지 낼 수 있어요`, href: '#/idp' }] : []);
+    }
   } catch { /* 점은 없어도 됨 */ }
 }
 // 홈 카드
@@ -74,3 +80,18 @@ export async function homeIdpCard(box) {
   } catch { box.innerHTML = ''; }
 }
 export const IDP_ESC = esc;
+
+// 선수 첫 화면 맨 위 (오늘 기록 쓰기 바로 아래): 이번 달 자기평가를 아직 안 냈으면 크게 — 일지처럼 해야 할 일로
+export async function playerIdpCta(box) {
+  if (!box || !hasFeature('proto3') || isCoach()) return;
+  try {
+    const p = await playerStatus();
+    const curTodo = !done(p.cur);
+    if (!curTodo && !p.grace) { box.innerHTML = ''; return; }
+    const d = p.deadline; const dl = `${d.getMonth() + 1}/${d.getDate()}`;
+    box.innerHTML = `<a class="dcta todo idp-cta" href="#/idp"><div><span class="eyebrow">THIS MONTH</span>
+      <strong>${curTodo ? `${esc(I.ymLabel(p.ym))} 자기평가를 ${p.st === 'draft' ? '쓰는 중이에요 — 아직 안 냈어요' : '아직 안 썼어요'}` : `${esc(I.ymLabel(p.grace.ym))} 자기평가를 아직 안 냈어요`}</strong>
+      <small>${curTodo ? `매달 1일부터 써요 · 마감 ${dl}${p.dday != null ? ` (${p.late ? '마감 지남' : String(p.dday).startsWith('D') ? p.dday : `D-${p.dday}`})` : ''} · 다 내면 코치님이 확정해 줘요` : `${I.GRACE_DAY}일까지 마저 낼 수 있어요`}</small></div>
+      <em>${p.st === 'draft' ? '이어서 쓰기' : '자기평가 하기'} →</em></a>`;
+  } catch { box.innerHTML = ''; }
+}

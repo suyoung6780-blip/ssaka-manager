@@ -1011,7 +1011,7 @@ img.bthumb { aspect-ratio: 16/10; object-fit: cover; }
 .modal h2 { font-size: 22px; font-weight: 800; margin: 4px 0 10px; }
 .modal-x { position: absolute; top: 12px; right: 12px; background: none; border: 0; font-size: 16px; width: 34px; height: 34px; border-radius: var(--r-sm); color: var(--muted); }
 .modal-x:hover { background: var(--surface3); color: var(--text); }
-.confirm-msg { font-size: 16px; font-weight: 600; margin: 8px 0 20px; }
+.confirm-msg { font-size: 16px; font-weight: 600; margin: 8px 0 20px; white-space: pre-line; }
 #toast { position: fixed; left: 50%; bottom: 28px; transform: translate(-50%, 20px); background: var(--pri); color: var(--on-pri); padding: 12px 20px; font-weight: 700; font-size: 14px; border-radius: var(--r-sm); opacity: 0; pointer-events: none; transition: .2s; z-index: 60; max-width: calc(100% - 32px); }
 #toast.show { opacity: 1; transform: translate(-50%, 0); }
 
@@ -5871,3 +5871,20 @@ html:has(.studio.st-full) .modal-wrap, html:has(.studio.st-phone) .modal-wrap, h
 .gl-sum-ven.err button { border-color: #ff5a4a; }
 .gl-del { color: #ff8a7d; }
 @media (max-width: 600px) { .gl-sum-acts { width: 100%; } .gl-sum-acts .btn { flex: 1; } }
+/* 성장 평가 해야 할 일 (선수) */
+.dcta.idp-cta { background: var(--surface); color: var(--text); border: 1.5px solid #39e75f; }
+.dcta.idp-cta .eyebrow { color: #39e75f; opacity: 1; }
+.dcta.idp-cta small { color: var(--sub); }
+.dcta.idp-cta em { color: #39e75f; }
+.ez .ez-idp { display: block; margin-top: 8px; padding: 10px 12px; border-radius: var(--r-sm); background: var(--pri-soft); border: 1px solid rgba(57, 231, 95, 0.35); color: var(--pri); font-size: 13.5px; font-weight: 800; text-decoration: none; }
+
+/* 화면 이동 진행 막대 (맨 위 얇은 줄) */
+#nprog { position: fixed; top: 0; left: 0; height: 3px; width: 0; background: var(--accent, #39e75f); z-index: 9999; opacity: 0; pointer-events: none; transition: width 1.2s cubic-bezier(.1,.7,.2,1), opacity .25s; box-shadow: 0 0 8px rgba(57, 231, 95, .5); }
+#nprog.on { opacity: 1; }
+#nprog.done { transition: width .2s ease-out, opacity .3s .15s; opacity: 0; }
+#nprog.on.done { opacity: 1; }
+/* 새 시즌: 선수 첫 화면 학년 · 등번호 확인 */
+.ns-cta { width: 100%; border: 0; font: inherit; text-align: left; cursor: pointer; }
+/* 락커룸 시즌 카드 */
+.sp-card .row { gap: 8px; flex-wrap: wrap; }
+.season-empty { margin: -4px 0 12px; }

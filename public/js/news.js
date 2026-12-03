@@ -17,7 +17,7 @@ const writeSeen = (s) => { try { localStorage.setItem(seenKey(), JSON.stringify(
 let seen = {};
 
 // 지금 보고 있는 칸 (메뉴 주소 기준)
-const SECTIONS = ['/notice', '/schedule', '/meeting', '/analysis', '/training', '/journal-check', '/goals', '/gamemodel', '/daily', '/journal'];
+const SECTIONS = ['/notice', '/schedule', '/meeting', '/analysis', '/training', '/journal-check', '/goals', '/gamemodel', '/daily', '/journal', '/idp', '/me'];
 // 분석실(득점 · 실점 분석)은 영상룸(/analysis) 새 글 표시와 따로
 const sectionOf = (path) => (path === '/analysis/goals' ? '' : SECTIONS.filter((s) => path === s || path.startsWith(`${s}/`)).sort((a, b) => b.length - a.length)[0] || '');
 const current = () => sectionOf(location.hash.slice(1) || '/');
@@ -37,13 +37,15 @@ export function markSeen(path) {
 }
 // 홈 새 소식: 안 본 것 (최근 순)
 // 맨 위로: 선수는 나에 대한 것(일지 검사 · 경기 피드백 · 대화), 지도자는 선수들이 올린 것(일지 · 개인 목표 · 대화)
-const MINE = { player: ['/daily'], coach: ['/journal-check', '/goals'] };
+const MINE = { player: ['/idp', '/me', '/daily'], coach: ['/journal-check', '/goals'] }; // 선수: 성장 평가(이번 달 자기평가) · 일지 검사 소식이 맨 위
 export function feed() {
   const top = MINE[isCoach() ? 'coach' : 'player'];
   return Object.entries(items).flatMap(([sec, list]) => list.filter((x) => x.t > (seen[sec] || 0)).map((x) => ({ ...x, sec, me: top.includes(sec) })))
     .sort((a, b) => (b.me - a.me) || (b.t - a.t));
 }
 export function onFeed(f) { subs.add(f); return () => subs.delete(f); }
+// 서버 글이 아닌 알림을 직접 넣기 (예: 매달 1일 '이번 달 자기평가가 열렸어요') — list 가 비면 지움
+export function setNews(sec, list = []) { items[sec] = list; latest[sec] = Math.max(0, ...list.map((x) => x.t)); paint(); fire(); }
 export function markAllSeen() {
   Object.keys(items).forEach((sec) => { seen[sec] = Math.max(Date.now(), latest[sec] || 0); });
   writeSeen(seen); paint(); fire();

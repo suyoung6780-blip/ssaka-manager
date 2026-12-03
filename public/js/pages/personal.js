@@ -3,7 +3,7 @@ import {
 } from '../fb.js';
 import {
   esc, text, toast, fail, formData, modal, confirmBox, todayStr, pageHead, empty, avatar, ROLES, MATCH_TYPES, options, sortGroups, sortBar, bindSortBar, getSort } from '../ui.js';
-import { state, inTeam, isOwner, loadContext, publicProfile, nextNumbers, go, hooks, hasFeature, isCoach, refreshFeatures, isPersonal, parentLinked } from '../store.js';
+import { state, inTeam, isOwner, loadContext, publicProfile, nextNumbers, go, hooks, hasFeature, isCoach, refreshFeatures, isPersonal, parentLinked, curSeason } from '../store.js';
 import { exportModal, dailyFields, SLEEP_Q } from '../wellness.js';
 import { profileFields, bindPhoto, profileData } from './auth.js';
 import { withdraw } from './privacy.js';
@@ -47,7 +47,7 @@ export function profile(el) {
   form.onsubmit = async (e) => {
     e.preventDefault();
     const d = profileData(form);
-    if (state.profile.role === 'player' && 'number' in d) { const h = nextNumbers(state.profile, d.number); if (h) d.numbers = h; d.numYear = new Date().getFullYear(); if (d.grade) d.gradeYear = d.numYear; }
+    if (state.profile.role === 'player' && 'number' in d) { const h = nextNumbers(state.profile, d.number); if (h) d.numbers = h; d.numYear = +curSeason(); if (d.grade) d.gradeYear = d.numYear; }
     try {
       await updateDoc(doc(db, 'users', state.user.uid), d);
       Object.assign(state.profile, d);

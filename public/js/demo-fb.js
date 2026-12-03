@@ -484,7 +484,7 @@ const PROF_KEY = 'ssaka.demo.profiles';
 try { Object.entries(JSON.parse(localStorage.getItem(PROF_KEY) || '{}')).forEach(([k, v]) => store.set(k, v)); } catch { /* */ }
 const saveProfiles = () => { try { localStorage.setItem(PROF_KEY, JSON.stringify(Object.fromEntries([...store].filter(([k]) => /^users\/u-[^/]+$/.test(k))))); } catch { /* */ } };
 // 시제품 3.0: 이 컴퓨터에서 고친 IDP · 경기분석 작업 기록 · 목표는 새로고침해도 남게 (처음 상태로: 주소 끝에 ?p3reset=1)
-const P3_KEY = 'ssaka-demo-p3'; const P3_RE = /^teams\/T1\/(idp\/|idpConfig\/|matchWork\/|matchNotes\/|goals\/|matches\/|logs\/|posts\/(p3match|match1)$)/;
+const P3_KEY = 'ssaka-demo-p3'; const P3_RE = /^teams\/T1$|^teams\/T1\/(idp\/|idpConfig\/|matchWork\/|matchNotes\/|goals\/|matches\/|logs\/|posts\/(p3match|match1)$)/;
 if (LOCAL && !QS.get('space')) { try { if (QS.has('p3reset')) localStorage.removeItem(P3_KEY); else Object.entries(JSON.parse(localStorage.getItem(P3_KEY) || '{}')).forEach(([k, v]) => store.set(k, v)); } catch { /* */ } }
 const saveP3 = () => { if (!LOCAL || QS.get('space')) return; // 개인 · 지도자 계정 미리 보기에서 바꾼 건 팀 데모에 안 남김
   try { localStorage.setItem(P3_KEY, JSON.stringify(Object.fromEntries([...store].filter(([k]) => P3_RE.test(k))))); } catch { /* */ } };

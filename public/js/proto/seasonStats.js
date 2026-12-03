@@ -2,11 +2,13 @@
 // 모으는 곳: 경기 기록실(득점 · 도움 · 경기 형태) + 오늘 기록의 경기 일지(출전 시간 · 평점) + 훈련일지(컨디션) + 성장 평가(월별 확정 OVR)
 // 숫자는 '참고'로 보여 주기만 하고, 성장 평가 점수를 자동으로 바꾸지 않음
 import { esc } from '../ui.js';
+import { seasonOf, curSeason } from '../store.js';
 import * as I from './idp.js';
 
 const avg = (a) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : null);
 const f1 = (v) => (v == null ? '-' : (Math.round(v * 10) / 10).toFixed(1));
-const yOf = (d) => String(d || '').slice(0, 4);
+// 시즌 (팀이 다음 시즌으로 넘긴 날부터 다음 해 시즌) — 성장 평가 달(YYYY-MM)은 그 달 끝 무렵으로 봄
+const yOf = (d) => seasonOf(/^\d{4}-\d{2}$/.test(String(d || '')) ? `${d}-28` : d);
 const mOf = (d) => +String(d || '').slice(5, 7);
 
 // 한 선수의 기록을 경기 · 일지 · OVR 줄로 펼침
@@ -32,7 +34,8 @@ export function seasonData(links, idpList) {
   const matches = [...apps.values()].map((r) => ({ ...r, type: r.type || '기타' })).sort((x, y) => (x.date < y.date ? -1 : 1));
   const train = (links.logs || []).map((l) => ({ date: l.date, cond: +l.condition || null })); // 훈련 · 경기 일지 모두
   const ovr = (idpList || []).filter((d) => d.status === 'confirmed').map((d) => ({ month: d.month, v: I.ovrOf(d) })).filter((x) => x.v != null).sort((x, y) => (x.month < y.month ? -1 : 1));
-  const years = [...new Set([...matches.map((r) => yOf(r.date)), ...train.map((t) => yOf(t.date)), ...ovr.map((o) => yOf(o.month))].filter(Boolean))].sort().reverse();
+  const ys = [...new Set([...matches.map((r) => yOf(r.date)), ...train.map((t) => yOf(t.date)), ...ovr.map((o) => yOf(o.month))].filter(Boolean))].sort().reverse();
+  const years = ys.length && !ys.includes(curSeason()) ? [curSeason(), ...ys] : ys; // 새 시즌은 기록이 없어도 맨 앞에
   const types = [...new Set(matches.map((r) => r.type))];
   return { matches, train, ovr, years, types };
 }
@@ -100,7 +103,7 @@ export function seasonHtml(d, year, comp) {
 
 // 칸 안에서 시즌 · 대회 바꾸기 (다시 읽지 않고 그 자리에서)
 export function mountSeason(box, d) {
-  let year = d.years[0] || String(new Date().getFullYear()); let comp = 'all';
+  let year = curSeason(); let comp = 'all';
   const draw = () => {
     box.innerHTML = seasonHtml(d, year, comp);
     box.querySelector('[data-ss-year]')?.addEventListener('change', (e) => { year = e.target.value; comp = 'all'; draw(); });

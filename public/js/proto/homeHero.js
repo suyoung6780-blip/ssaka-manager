@@ -1,7 +1,7 @@
 // 시제품 3.0: 선수 홈 맨 위 — 내 선수 카드(OVR · 포지션 · 등번호 · 능력치 6개) + 내 시즌 요약
 // 한 사람(UID) 기준으로 성장 평가 · 경기 기록 · 훈련일지 · 목표를 모아서 보여 줌 (점수는 코치가 확정한 것만)
 import { db, collection, doc, getDoc, getDocs, query, where } from '../fb.js';
-import { state } from '../store.js';
+import { state, seasonOf, curSeason } from '../store.js';
 import { esc, avatar } from '../ui.js';
 import { pct, pace } from '../pages/goals.js';
 import * as I from './idp.js';
@@ -42,7 +42,7 @@ export async function homePlayerHero(box) {
     const f = `${from.getFullYear()}-${String(from.getMonth() + 1).padStart(2, '0')}-${String(from.getDate()).padStart(2, '0')}`;
     const l30 = links.logs.filter((l) => l.date >= f);
     const cond = avg(l30.map((l) => l.condition).filter((v) => v != null));
-    const yr = links.mres.filter((x) => (x.m.date || '').startsWith(String(today.getFullYear())));
+    const yr = links.mres.filter((x) => seasonOf(x.m.date) === curSeason());
     const G = yr.reduce((a, x) => a + x.g, 0); const A = yr.reduce((a, x) => a + x.a, 0);
     const doing = goals.filter((g) => (g.status || 'doing') === 'doing');
     const gp = doing.length ? Math.round(avg(doing.map(pct))) : null;
@@ -53,7 +53,7 @@ export async function homePlayerHero(box) {
     const bd = (v, u) => (v != null ? `${v}<i>${u}</i>` : '-');
     // 새해(1~3월): 올해 학년 · 등번호 확인 (번호가 바뀌면 지난 기록은 그때 번호로 남음)
     const askNum = seasonDue();
-    box.innerHTML = `${askNum ? `<section class="card ph-season"><div><span class="eyebrow">NEW SEASON</span><b>${today.getFullYear()} 시즌 학년 · 등번호를 확인해 주세요</b>
+    box.innerHTML = `${askNum ? `<section class="card ph-season"><div><span class="eyebrow">NEW SEASON</span><b>${curSeason()} 시즌 학년 · 등번호를 확인해 주세요</b>
         <small>지금 ${esc(me.grade || '학년 없음')} · ${me.number ? `${esc(me.number)}번` : '등번호 없음'} · 바뀌어도 지난 경기 · 영상 기록은 그때 번호로 남아요</small></div>
         <div class="row"><button type="button" class="btn sm" data-season>확인하기</button></div></section>` : ''}<section class="ph-hero">
       <a class="ph-card l-${line || 'none'}" href="#/idp" title="내 성장 카드 열기">
@@ -70,7 +70,7 @@ export async function homePlayerHero(box) {
         <div class="ph-foot">${last ? `${I.ymLabel(last.month)} 코치 확정` : '코치가 확정하면 OVR이 생겨요'}${ovr != null && ovr0 != null ? ` · <span class="${ovr - ovr0 > 0 ? 'up' : ovr - ovr0 < 0 ? 'down' : ''}">${ovr - ovr0 > 0 ? '▲' : ovr - ovr0 < 0 ? '▼' : '−'} ${Math.abs(ovr - ovr0)}</span>` : ''}</div>
       </a>
       <div class="ph-side">
-        <div class="ph-h"><span>MY SEASON</span><b>${today.getFullYear()} 시즌 요약</b></div>
+        <div class="ph-h"><span>MY SEASON</span><b>${curSeason()} 시즌 요약</b></div>
         <div class="ph-kpi">
           <a href="#/records"><strong>${G}</strong><small>득점</small></a>
           <a href="#/records"><strong>${A}</strong><small>도움</small></a>

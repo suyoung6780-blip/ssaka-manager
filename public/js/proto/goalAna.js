@@ -2,7 +2,7 @@
 // 한눈에 · 상황별(세트피스 · 전후반 · 스코어 상황 · 홈/원정) · 상대 · 경기별 · 선수별 · 기간 비교
 import { db, collection, query, orderBy, getDocs } from '../fb.js';
 import { esc, pageHead, empty, todayStr } from '../ui.js';
-import { state } from '../store.js';
+import { state, seasonOf, curSeason, seasonList, seasonSpan } from '../store.js';
 import { AGE_GROUPS } from '../pages/team.js';
 import * as GL from './goalLog.js';
 
@@ -18,12 +18,14 @@ const HALF0 = { U12: 25, U15: 35, U18: 40 };
 
 let view = 'all'; let scorer = ''; let pick = '';
 const flt = { year: '전체', type: '전체', age: '전체', opp: '전체' };
+let fltTeam = ''; // 팀이 바뀌거나 처음 열면 지금 시즌부터
 
 export async function page(el) {
   const snap = await getDocs(query(collection(db, 'teams', state.team.id, 'matches'), orderBy('date', 'desc')));
   const ms = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
   const groups = AGE_GROUPS[state.team.category] || [];
-  const years = [...new Set(ms.map((m) => (m.date || '').slice(0, 4)).filter(Boolean))].sort().reverse();
+  const years = seasonList(ms.map((m) => m.date || ''));
+  if (fltTeam !== state.team.id) { fltTeam = state.team.id; flt.year = curSeason(); }
   const types = [...new Set(ms.map((m) => m.matchType).filter(Boolean))];
   const opps = tally(ms.map((m) => m.opponent).filter(Boolean)).map(([o]) => o);
   const HKEY = `ssaka-gl-half:${state.team.id}`;
@@ -31,13 +33,13 @@ export async function page(el) {
   const cmp = { a: 'year0', b: 'year1', a1: '', a2: '', b1: '', b2: '' };
 
   const draw = () => {
-    const rows = ms.filter((m) => (flt.year === '전체' || (m.date || '').startsWith(flt.year)) && (flt.type === '전체' || m.matchType === flt.type)
+    const rows = ms.filter((m) => (flt.year === '전체' || seasonOf(m.date) === flt.year) && (flt.type === '전체' || m.matchType === flt.type)
       && (flt.age === '전체' || m.ageGroup === flt.age) && (flt.opp === '전체' || m.opponent === flt.opp));
     const withEv = rows.filter((m) => (m.events || []).length);
     const body = view === 'all' ? GL.analysisHtml(rows, scorer) : view === 'situ' ? situ(rows, half) : view === 'opp' ? oppView(rows) : view === 'player' ? playerView(rows) : cmpView(ms, cmp, half);
     el.innerHTML = `${pageHead('MATCH', '경기')}${matchTabs('analysis')}
       <nav class="gl-views">${VIEWS.map(([k, l]) => `<button type="button" class="${k === view ? 'on' : ''}" data-view="${k}">${l}</button>`).join('')}</nav>
-      ${view !== 'cmp' ? GL.filterBar([['year', '년도', years.map((y) => [y, `${y}년`])], ['type', '경기', types.map((t) => [t, t])], ...(groups.length ? [['age', '학년', groups.map((g) => [g, g])]] : []), ['opp', '상대', opps.map((o) => [o, o])]], flt, `${rows.length}경기 · 장면 있는 경기 ${withEv.length}`) : '<p class="muted small gl-intro">두 기간을 골라 나란히 비교해요 (위 고르기는 안 걸려요)</p>'}
+      ${view !== 'cmp' ? GL.filterBar([['year', '시즌', years.map((y) => [y, `${y} 시즌`])], ['type', '경기', types.map((t) => [t, t])], ...(groups.length ? [['age', '학년', groups.map((g) => [g, g])]] : []), ['opp', '상대', opps.map((o) => [o, o])]], flt, `${rows.length}경기 · 장면 있는 경기 ${withEv.length}`) : '<p class="muted small gl-intro">두 기간을 골라 나란히 비교해요 (위 고르기는 안 걸려요)</p>'}
       <div data-body>${body}</div>`;
     el.querySelectorAll('[data-view]').forEach((b) => (b.onclick = () => { view = b.dataset.view; draw(); }));
     GL.bindFilterBar(el, flt, draw);
@@ -152,10 +154,10 @@ function range(k, c1, c2) {
   const now = new Date(); const y = now.getFullYear(); const d = (n) => { const x = new Date(); x.setDate(x.getDate() - n); return ymd(x); };
   const m0 = new Date(y, now.getMonth(), 1); const m1 = new Date(y, now.getMonth() - 1, 1); const m1e = new Date(y, now.getMonth(), 0);
   return ({ d30: [d(29), ymd(now), '최근 30일'], p30: [d(59), d(30), '그 전 30일'], m0: [ymd(m0), ymd(now), '이번 달'], m1: [ymd(m1), ymd(m1e), '지난 달'],
-    year0: [`${y}-01-01`, `${y}-12-31`, `${y}년`], year1: [`${y - 1}-01-01`, `${y - 1}-12-31`, `${y - 1}년`],
+    year0: [...seasonSpan(curSeason()), `${curSeason()} 시즌`], year1: [...seasonSpan(+curSeason() - 1), `${+curSeason() - 1} 시즌`],
     h1: [`${y}-01-01`, `${y}-06-30`, `${y} 상반기`], h2: [`${y}-07-01`, `${y}-12-31`, `${y} 하반기`], custom: [c1 || '0000', c2 || '9999', '직접 고르기'] })[k];
 }
-const PRESETS = [['d30', '최근 30일'], ['p30', '그 전 30일'], ['m0', '이번 달'], ['m1', '지난 달'], ['year0', '올해'], ['year1', '작년'], ['h1', '올해 상반기'], ['h2', '올해 하반기'], ['custom', '직접 고르기']];
+const PRESETS = [['d30', '최근 30일'], ['p30', '그 전 30일'], ['m0', '이번 달'], ['m1', '지난 달'], ['year0', '이번 시즌'], ['year1', '지난 시즌'], ['h1', '올해 상반기'], ['h2', '올해 하반기'], ['custom', '직접 고르기']];
 function stats(g, half) {
   const e = evOf(g); const F = e.filter((x) => x.side === 'for'); const A = e.filter((x) => x.side === 'against');
   const pos = (arr) => arr.filter((x) => x.x != null);

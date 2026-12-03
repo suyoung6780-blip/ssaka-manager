@@ -76,16 +76,17 @@ export async function loadContext() {
   state.profile = p.exists() ? { id: p.id, ...p.data() } : null;
   const teamId = state.profile?.teamId;
   if (!teamId) return;
-  const t = await getDoc(doc(db, 'teams', teamId));
-  if (!t.exists()) return;
+  // 팀 · 내 멤버 정보 · 추가 기능 · 보호자 연결을 한꺼번에 (하나씩 기다리지 않게 — 첫 화면이 빨리 뜸)
+  const [t, m, f] = await Promise.all([
+    getDoc(doc(db, 'teams', teamId)),
+    getDoc(doc(db, 'teams', teamId, 'members', u.uid)).catch(() => null),
+    getDoc(doc(db, 'system', 'features')).catch(() => null), // 운영자가 이 팀에만 켜 준 추가 기능
+    loadParentLink(),
+  ]);
+  if (!t.exists()) { state.parentLink = null; return; }
   state.team = { id: t.id, ...t.data() };
-  try {
-    const m = await getDoc(doc(db, 'teams', teamId, 'members', u.uid));
-    state.member = m.exists() ? { id: m.id, ...m.data() } : null;
-  } catch { state.member = null; }
-  await loadParentLink();
-  // 운영자가 이 팀에만 켜 준 추가 기능 (system/features)
-  try { state.features = (await getDoc(doc(db, 'system', 'features'))).data()?.teams?.[teamId] || {}; } catch { state.features = {}; }
+  state.member = m?.exists() ? { id: m.id, ...m.data() } : null;
+  try { state.features = f?.data()?.teams?.[teamId] || {}; } catch { state.features = {}; }
 }
 // 듀얼: 클럽 팀 선수가 보호자 코드로 '개인 계정'에도 연결 (소속 팀은 그대로) — users.parentSpace = 보호자 공간 id
 //  { id, name(공간 이름), owner(보호자 이름), approved } · 승인되면 내가 쓴 일지가 보호자 공간에도 같이 저장됨
@@ -136,3 +137,22 @@ export const publicProfile = (p) => ({
   coachTitle: p.coachTitle || '', duty: p.duty || '', licenses: p.licenses || '', licenseEtc: p.licenseEtc || '',
   school: p.school || '', career: p.career || '',
 });
+
+// ───────── 시즌 — 날짜는 그대로, '몇 시즌'만 팀이 정함 ─────────
+// team.seasonStarts = { '2027': '2026-12-03' } : 코치가 [다음 시즌으로 넘기기]를 누른 날부터 2027 시즌
+// 그런 기록이 없으면 그 해 달력 연도가 시즌 (예전과 같음)
+export function seasonOf(date, t = state.team) {
+  const d = String(date || '').slice(0, 10); if (!/^\d{4}/.test(d)) return '';
+  let y = +d.slice(0, 4);
+  Object.entries(t?.seasonStarts || {}).forEach(([k, v]) => { if (v && String(v) <= d && +k > y) y = +k; });
+  return String(y);
+}
+export const curSeason = (t = state.team) => seasonOf(ymd(), t);
+// 고르기 목록: 기록에 있는 시즌 + 지금 시즌 (새 시즌은 기록이 없어도 맨 앞에)
+export const seasonList = (dates, t = state.team) => [...new Set([curSeason(t), ...dates.map((d) => seasonOf(d, t))].filter(Boolean))].sort().reverse();
+// 한 시즌의 첫날 · 끝날 (YYYY-MM-DD)
+export function seasonSpan(y, t = state.team) {
+  const st = t?.seasonStarts || {}; y = +y;
+  const prevDay = (d) => { const x = new Date(`${d}T00:00`); x.setDate(x.getDate() - 1); return ymd(x); };
+  return [st[y] || `${y}-01-01`, st[y + 1] ? prevDay(st[y + 1]) : `${y}-12-31`];
+}

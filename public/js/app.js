@@ -4,7 +4,7 @@ import { attachHelp } from './help.js';
 import { logError } from './errlog.js';
 import { versionLabel, CHANGELOG, VERSION } from './version.js';
 import { privacyNotice } from './pages/privacy.js';
-import { seasonPopup, gradPopup } from './proto/season.js';
+import { seasonPopup, gradPopup, refreshSeasonNews } from './proto/season.js';
 import { startNews, stopNews, markSeen, paint } from './news.js';
 import { auth, onAuthStateChanged, signOut } from './fb.js';
 import { $, $$, esc, avatar, ROLES, pageHead, toast, modal, isQuota, quotaNotice, quotaHooks, empty } from './ui.js';
@@ -214,7 +214,22 @@ const FOOTER = `
   </div>
 </footer>`;
 
+// 화면 맨 위 진행 막대: 화면을 옮길 때 '불러오는 중'이 바로 보이게 (0.15초 안에 끝나면 안 보임)
+let progN = 0;
+function progStart() {
+  const my = ++progN;
+  let bar = document.getElementById('nprog');
+  if (!bar) { bar = document.createElement('div'); bar.id = 'nprog'; bar.setAttribute('aria-hidden', 'true'); document.body.appendChild(bar); }
+  bar.className = ''; bar.style.width = '0';
+  setTimeout(() => { if (my === progN && bar.className !== 'done') { bar.className = 'on'; requestAnimationFrame(() => { bar.style.width = '70%'; }); } }, 150);
+  return () => { if (my !== progN) return; bar.className = bar.className === 'on' ? 'on done' : 'done'; bar.style.width = '100%'; setTimeout(() => { if (my === progN) { bar.className = ''; bar.style.width = '0'; } }, 350); };
+}
+
 async function route() {
+  const progEnd = progStart();
+  try { await routeInner(); } finally { progEnd(); }
+}
+async function routeInner() {
   state.cleanup.forEach((f) => f());
   state.cleanup = [];
   document.querySelectorAll('.modal-wrap').forEach((m) => m.remove()); // 이전 화면에서 열린 창은 닫기
@@ -263,6 +278,7 @@ async function route() {
   if (!$('.shell')) renderShell();
   startNews();
   refreshIdpFlag(); // 시제품: 성장 평가 메뉴 점
+  refreshSeasonNews(); // 코치가 시즌을 넘겼으면 선수 새 소식에 한 줄
   document.documentElement.toggleAttribute('data-p3', hasFeature('proto3')); // 시제품: 작전판 새 도구 · 3D
   markSeen(path);
   updateShell(path);

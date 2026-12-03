@@ -4,8 +4,9 @@ import {
 import {
   esc, text, toast, fail, formData, modal, confirmBox, fmtDate, todayStr, pageHead, empty, options, avatar,
   ROLES, MATCH_TYPES, sortGroups, sortBar, bindSortBar, getSort, byName, kpiStrip, posGroup, POS_GROUPS } from '../ui.js';
-import { state, isCoach, isOwner, hasFeature, go, seatLimit, SPACES, spaceKind, isPersonal, roleName } from '../store.js';
+import { state, isCoach, isOwner, hasFeature, go, seatLimit, SPACES, spaceKind, isPersonal, roleName, seasonOf, curSeason, seasonList } from '../store.js';
 import * as GL from '../proto/goalLog.js';
+import * as SEA from '../proto/season.js';
 import { createPad, formationData, is8 } from '../tactic.js';
 import { keepDraft, fillFields, draftStrip } from '../drafts.js';
 
@@ -233,6 +234,7 @@ export async function locker(el) {
         ...(isOwner() ? [{ l: '입장 승인 대기', v: waiting.length, u: '명', c: waiting.length ? '#ff9f0a' : '', s: waiting.length ? '아래에서 승인해 주세요' : '없음' }] : []),
       ]);
     })()}
+    ${isCoach() && !isPersonal() ? SEA.seasonPassCard(group('player')) : ''}
     ${waiting.length ? `<section class="card wait-box"><h3>입장 승인 대기 <small>${waiting.length}명</small></h3>
       <p class="muted small">팀 코드로 들어왔거나 다른 팀에서 이적해 온 사람이에요. 우리 팀 선수 · 지도자가 맞는지 확인하고 승인해 주세요. 승인 전에는 팀 내용을 볼 수 없어요.
         만 14세 미만은 보호자 동의 내용도 확인해 주세요.</p>
@@ -251,6 +253,7 @@ export async function locker(el) {
         : `<div class="roster">${g.map(card).join('')}</div>`}`;
     }).join('')}`;
   bindSortBar(el, 'locker', () => locker(el));
+  SEA.bindSeasonPass(el, () => locker(el)); // 다음 시즌으로 넘기기
 
   el.querySelector('[data-invite]')?.addEventListener('click', async () => (await import('./onboard.js')).sendInvite(state.team, code));
   el.querySelector('[data-code]')?.addEventListener('click', () => (navigator.clipboard?.writeText(code) || Promise.reject()).then(() => toast('팀 코드를 복사했습니다.'), () => toast(`복사가 안 돼요 — 팀 코드: ${code}`)));
@@ -471,12 +474,13 @@ export async function records(el) {
   const dismissed = new Set((() => { try { return JSON.parse(localStorage.getItem(DKEY) || '[]'); } catch { return []; } })());
   const players = list.filter((m) => m.role === 'player');
   const groups = AGE_GROUPS[state.team.category] || [];
-  const years = [...new Set(ms.map((m) => (m.date || '').slice(0, 4)).filter(Boolean))].sort().reverse();
-  const flt = { year: '전체', type: '전체', comp: '전체', age: '전체' };
+  // 시즌: 날짜는 그대로, 팀이 넘긴 날부터 다음 시즌 — 처음엔 지금 시즌을 보여 줌 (지난 시즌은 고르기로)
+  const years = seasonList(ms.map((m) => m.date || ''));
+  const flt = { year: curSeason(), type: '전체', comp: '전체', age: '전체' };
   // 대회 · 리그 이름 (연습경기는 이름 없음) — 예: 2026 춘계 전국중등대회
   const compNames = [...new Set(ms.map((m) => (m.compName || '').trim()).filter(Boolean))].sort((a, b) => b.localeCompare(a, 'ko'));
   let anaOpen = false; let anaScorer = ''; // 득점 · 실점 분석 펼침 (기록실 안에서)
-  const pass = (m, skip) => (skip === 'year' || flt.year === '전체' || (m.date || '').startsWith(flt.year))
+  const pass = (m, skip) => (skip === 'year' || flt.year === '전체' || seasonOf(m.date) === flt.year)
     && (skip === 'type' || flt.type === '전체' || m.matchType === flt.type)
     && (skip === 'comp' || flt.comp === '전체' || (m.compName || '').trim() === flt.comp)
     && (skip === 'age' || flt.age === '전체' || m.ageGroup === flt.age);
@@ -496,7 +500,7 @@ export async function records(el) {
     const topA = Object.entries(assists).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]).slice(0, 10);
     const typeList = [...MATCH_TYPES, ...new Set(ms.map((m) => m.matchType).filter((t) => t && !MATCH_TYPES.includes(t)))];
     const byType = typeList.map((t) => [t, calcStats(ms.filter((m) => pass(m, 'type') && m.matchType === t))]).filter(([, x]) => x.games);
-    const byYear = years.map((y) => [`${y}년`, calcStats(ms.filter((m) => pass(m, 'year') && (m.date || '').startsWith(y)))]).filter(([, x]) => x.games);
+    const byYear = years.map((y) => [`${y} 시즌`, calcStats(ms.filter((m) => pass(m, 'year') && seasonOf(m.date) === y))]).filter(([, x]) => x.games);
     const byAge = [...groups, ...(ms.some((m) => !m.ageGroup) ? ['(학년 미지정)'] : [])]
       .map((g) => [g, calcStats(ms.filter((m) => pass(m, 'age') && (g === '(학년 미지정)' ? !m.ageGroup : m.ageGroup === g)))]).filter(([, x]) => x.games);
     const byComp = compNames.map((c) => [c, calcStats(ms.filter((m) => pass(m, 'comp') && (m.compName || '').trim() === c))]).filter(([, x]) => x.games);
@@ -505,7 +509,8 @@ export async function records(el) {
 
     el.innerHTML = `${p3 ? `${pageHead('MATCH', '경기', isCoach() ? '<button class="btn" data-new>+ 경기 기록</button>' : '')}${GL.matchTabs('records')}` : pageHead('RECORDS', '경기 기록실', isCoach() ? '<button class="btn" data-new>+ 경기 기록</button>' : '')}
     ${p3 ? GL.gatherHtml(gathered, dismissed, groups, compNames, mergedDays) : ''}
-    ${GL.filterBar([['year', '년도', years.map((y) => [y, `${y}년`])], ['type', '경기', MATCH_TYPES.map((t) => [t, t])], ...(compNames.length ? [['comp', '대회명', compNames.map((c) => [c, c])]] : []), ...(groups.length ? [['age', '학년', groups.map((g) => [g, g])]] : [])], flt, `${rows.length}경기`)}
+    ${GL.filterBar([['year', '시즌', years.map((y) => [y, `${y} 시즌`])], ['type', '경기', MATCH_TYPES.map((t) => [t, t])], ...(compNames.length ? [['comp', '대회명', compNames.map((c) => [c, c])]] : []), ...(groups.length ? [['age', '학년', groups.map((g) => [g, g])]] : [])], flt, `${rows.length}경기`)}
+    ${!rows.length && flt.year !== '전체' && years.some((y) => y < flt.year) ? `<p class="muted small season-empty">${flt.year} 시즌 경기는 아직 없어요. <button type="button" class="link-btn small" data-season-go="${years.find((y) => y < flt.year)}">${years.find((y) => y < flt.year)} 시즌 보기</button></p>` : ''}
     <section class="rec-hero">
       <div class="rec-ring">
         <div class="rec-ring-fig">${donut(st)}<div class="rec-ring-c"><strong>${st.winRate}<i>%</i></strong><small>승률</small></div></div>
@@ -533,7 +538,7 @@ export async function records(el) {
       <section class="card"><h3>도움 순위</h3>${rankBars(topA, '개')}</section>
     </div>
     <div class="rec-tables">
-      ${statTable('년도별', '년도', byYear)}
+      ${statTable('시즌별', '시즌', byYear)}
       ${statTable('경기별', '형태', byType)}
       ${byComp.length ? statTable('대회 · 리그별', '대회명', byComp) : ''}
       ${groups.length ? statTable('학년별', '학년', byAge) : ''}
@@ -553,6 +558,7 @@ export async function records(el) {
     </section>`;
 
     GL.bindFilterBar(el, flt, draw);
+    el.querySelector('[data-season-go]')?.addEventListener('click', (e) => { flt.year = e.currentTarget.dataset.seasonGo; draw(); });
     el.querySelector('[data-new]')?.addEventListener('click', () => matchForm());
     el.querySelectorAll('[data-edit]').forEach((b) => (b.onclick = () => matchForm(ms.find((m) => m.id === b.closest('tr').dataset.mid))));
     el.querySelectorAll('[data-memo]').forEach((b) => (b.onclick = () => matchMemos(ms.find((m) => m.id === b.closest('tr').dataset.mid))));
@@ -719,10 +725,10 @@ async function playerRecords(el) {
     rows.set(k, old ? { ...r, ...Object.fromEntries(Object.entries(old).filter(([, v]) => v != null && v !== '')), id: r.id, memo: r.memo, from: '선수 일지 · 보호자 기록' } : r);
   });
   const all = [...rows.values()].filter((r) => r.date).sort((a, b) => b.date.localeCompare(a.date));
-  const years = [...new Set(all.map((r) => r.date.slice(0, 4)))].sort().reverse();
-  let year = years[0] || String(new Date().getFullYear());
+  const years = seasonList(all.map((r) => r.date));
+  let year = curSeason();
   const draw = () => {
-    const rs = all.filter((r) => year === '전체' || r.date.startsWith(year));
+    const rs = all.filter((r) => year === '전체' || seasonOf(r.date) === year);
     const sum = (k) => rs.reduce((a, r) => a + (+r[k] || 0), 0);
     const played = rs.filter((r) => r.minutes == null || +r.minutes > 0);
     const mins = sum('minutes'); const g = sum('goals'); const a = sum('assists');
@@ -730,7 +736,7 @@ async function playerRecords(el) {
     const avgR = rated.length ? (rated.reduce((x, r) => x + +r.rating, 0) / rated.length).toFixed(1) : null;
     el.innerHTML = `${pageHead('RECORDS', '기록실', isCoach() ? '<button class="btn" data-add>+ 경기 기록</button>' : '')}
       <p class="lead">${esc(kid?.name || state.profile.name)} 선수가 뛴 경기 · 출전 시간 · 득점 · 도움을 모았어요. 선수가 쓴 경기 일지가 자동으로 들어오고, 보호자가 직접 넣을 수도 있어요.</p>
-      <div class="chips pr-years">${['전체', ...years].map((y) => `<button type="button" class="chip ${y === year ? 'active' : ''}" data-y="${y}">${y}</button>`).join('')}</div>
+      <div class="chips pr-years">${['전체', ...years].map((y) => `<button type="button" class="chip ${y === year ? 'active' : ''}" data-y="${y}">${y === '전체' ? y : `${y} 시즌`}</button>`).join('')}</div>
       ${kpiStrip([
         { l: '뛴 경기', v: played.length, u: '경기', s: `기록 ${rs.length}경기` },
         { l: '출전 시간', v: mins, u: '분', s: played.length ? `경기당 <b>${Math.round(mins / played.length)}분</b>` : '&nbsp;' },
