@@ -429,7 +429,7 @@
     feed:       { n: "공 던져주기", g: "코치", sp: [0.3, 0], hd: -0.25, la: [-0.9, 0.2], le: -0.55, ra: [-0.85, -0.2], re: -0.55, ll: [-0.6, 0.08], lk: 0.65, rl: [0.25, -0.08], rk: 0.38 },
   };
   // 골키퍼 동작 (팔레트 순서)
-  const GK_POSES = ["set_low", "set", "set_high", "sidestep", "catch_high", "catch_mid", "catch_low", "jump", "punch", "dive_low", "dive_mid", "dive_high", "onevone", "kblock", "spread", "gkpass", "kick", "roll", "throw"];
+  const GK_POSES = ["set_low", "set", "set_high", "sidestep", "run", "catch_high", "catch_mid", "catch_low", "jump", "punch", "dive_low", "dive_mid", "dive_high", "onevone", "kblock", "spread", "gkpass", "kick", "roll", "throw"];
   const FIELD_POSES = ["stand", "run", "jockey", "gkpass", "shoot", "cross", "header"];
   const COACH_POSES = ["stand", "point", "feed", "gkpass", "shoot", "run"];
   const POSE_LIST = { gk: GK_POSES, own: FIELD_POSES, opp: FIELD_POSES, coach: COACH_POSES };
@@ -713,6 +713,32 @@
         M.B[L + "Hand"].scale.setScalar(fp ? 0.001 : M.kit.gloves ? 1.18 : 1);
       });
     }
+    // 싸카매니저: 달리기 주기 — 'run' 자세와 그 좌우를 바꾼 자세(왼쪽 뼈 ↔ 오른쪽 뼈, 거울 = (x, -y, -z, w))를 번갈아 섞음
+    const mirCache = {};
+    function mirrorPoseQ(M, id) {
+      if (mirCache[id]) return mirCache[id];
+      const P = D.poses[id]; const names = M.bones.map((bo) => bo.name);
+      const q = names.map((n, i) => {
+        const o = n.startsWith("Left") ? names.indexOf("Right" + n.slice(4)) : n.startsWith("Right") ? names.indexOf("Left" + n.slice(5)) : i;
+        const s0 = P.q[o >= 0 ? o : i];
+        return [s0[0], -s0[1], -s0[2], s0[3]];
+      });
+      return (mirCache[id] = { q, hp: [-P.hp[0], P.hp[1], P.hp[2]] });
+    }
+    function setPoseRun(M, a, b, t, run) {
+      setPose(M, a, b, t); // 원래 자세 (앞 · 뒤 자세 사이)
+      const R0 = D.poses.run; if (!R0) return;
+      const R1 = mirrorPoseQ(M, "run");
+      const s = (1 - Math.cos(run.ph * Math.PI * 2)) / 2; // 0 → 1 → 0 : 왼발 앞 → 오른발 앞 → 왼발 앞
+      const qa = new T.Quaternion(), qb = new T.Quaternion();
+      M.bones.forEach((bo, i) => {
+        qa.fromArray(R0.q[i]).slerp(qb.fromArray(R1.q[i]), s);
+        bo.quaternion.slerp(qa, run.w);
+      });
+      const hp = R0.hp.map((v, k) => v + (R1.hp[k] - v) * s);
+      hp[1] += 2.5 * Math.abs(Math.sin(run.ph * Math.PI * 2)); // 걸음마다 살짝 들썩
+      M.B.Hips.position.lerp(V3(...hp), run.w);
+    }
     // 그릴 범위(m, 발밑 기준): 왼쪽 · 오른쪽 · 위 · 아래
     const SPAN = { l: 1.9, r: 1.9, t: 3.4, b: 0.6 };
     const FLIP = new Set(["dive_mid"]);
@@ -732,12 +758,13 @@
       const px = Math.min(260, Math.max(24, Math.round(ppm / 4) * 4));
       const rot = Math.round((it.rot || 0) * 60) / 60;
       const col = colors || KIT_DEFAULT[it.kind] || KIT_DEFAULT.own;
-      const key = [it.kind, a, b, t, mirror ? 1 : 0, rot, cq.toArray().map((v) => v.toFixed(3)).join(","), px, col.shirt, col.shorts, col.socks].join("|");
+      const run = it._run && it._run.w > 0.03 ? { ph: Math.round(it._run.ph * 16) / 16 % 1, w: Math.round(it._run.w * 6) / 6 } : null;
+      const key = [it.kind, a, b, t, mirror ? 1 : 0, rot, run ? `${run.ph}~${run.w}` : '', cq.toArray().map((v) => v.toFixed(3)).join(","), px, col.shirt, col.shorts, col.socks].join("|");
       let sp = sprites.get(key);
       if (sp) return sp;
       const M = model(it.kind);
       M.MAT.Shirt.color.set(col.shirt); M.MAT.Shorts.color.set(col.shorts); M.MAT.Socks.color.set(col.socks);
-      setPose(M, a, b, t);
+      if (run) setPoseRun(M, a, b, t, run); else setPose(M, a, b, t);
       M.root.rotation.set(0, rot, 0);
       M.root.scale.set(mirror ? -1 : 1, 1, 1);
       scene.add(M.root);
@@ -2110,7 +2137,7 @@
       const s0 = sel; sel = null; dirty();
       renderer.render(world.scene, camera); drawOver(); compose(g);
       if (!play()) { sel = s0; dirty(); return false; }
-      const mr = new MediaRecorder(c.captureStream(30), { mimeType: type, videoBitsPerSecond: 8e6 });
+      const mr = new MediaRecorder(c.captureStream(30), { mimeType: type, videoBitsPerSecond: 12e6 }); // 싸카매니저: 영상 화질 조금 올림
       const parts = [];
       mr.ondataavailable = (e) => { if (e.data.size) parts.push(e.data); };
       rec = { g, mr };
@@ -2686,10 +2713,31 @@
         const m = ease(f);
         const x = k0.x + (k1.x - k0.x) * m, z = k0.z + (k1.z - k0.z) * m, rot = lerpAngle(k0.rot || 0, k1.rot || 0, m);
         if (fig) {
-          Object.assign(fig.it, { x, z, rot });
-          const pt = ease(Math.min(1, Math.max(0, (f - 0.3) / 0.7)));
+          // 싸카매니저: 자리를 옮길 때는 달려서 (다리 · 팔을 번갈아 휘두르고 · 살짝 들썩 · 앞으로 숙임 · 가는 쪽을 봄)
+          //  → 도착 무렵에 다음 자세로 바뀜. 제자리에서 자세만 바뀌면 예전처럼
+          const dx = k1.x - k0.x, dz = k1.z - k0.z, dist = k0 === k1 ? 0 : Math.hypot(dx, dz);
+          const moving = dist > 0.6;
+          const pt = ease(Math.min(1, Math.max(0, moving ? (f - 0.62) / 0.38 : (f - 0.3) / 0.7)));
+          const base = lerpParams(poseParams(k0.pose, k0.mirror), poseParams(k1.pose, k1.mirror), pt);
+          let par = base, face = rot;
+          if (moving) {
+            const w = Math.min(1, Math.min(f, 1 - f) / 0.16) * Math.min(1, dist / 2.2); // 출발 · 도착 무렵엔 천천히 섞임
+            const ph = (dist * m) / 1.7 * Math.PI * 2; // 1.7m 마다 한 걸음 주기
+            const sn = Math.sin(ph);
+            const run = JSON.parse(JSON.stringify(base));
+            run.sp = [0.2, 0]; run.hd = -0.12;
+            run.ll = [-0.8 * sn, 0.03, 0]; run.rl = [0.8 * sn, -0.03, 0];
+            run.lk = 0.3 + 1.05 * Math.max(0, -sn); run.rk = 0.3 + 1.05 * Math.max(0, sn);
+            run.la = [0.75 * sn, 0.12]; run.ra = [-0.75 * sn, -0.12];
+            run.le = [-1.35, 0]; run.re = [-1.35, 0];
+            run.air = 0.045 * Math.abs(Math.sin(ph));
+            par = lerpParams(base, run, w);
+            face = lerpAngle(rot, Math.atan2(dx, dz), w); // 달리는 동안은 가는 쪽을 봄
+          }
+          Object.assign(fig.it, { x, z, rot: face });
           fig.it._blend = [k0.pose, k0.mirror, k1.pose, k1.mirror, pt]; // 3D 선수: 두 자세 사이
-          poseRig(fig.rig, fig.it, lerpParams(poseParams(k0.pose, k0.mirror), poseParams(k1.pose, k1.mirror), pt));
+          fig.it._run = moving ? { ph: ((dist * m) / 1.7) % 1, w: Math.min(1, Math.min(f, 1 - f) / 0.16) * Math.min(1, dist / 2.2) } : null; // 3D 모델 달리기 주기
+          poseRig(fig.rig, fig.it, par);
           return;
         }
         void tgt;

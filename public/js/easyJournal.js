@@ -44,8 +44,10 @@ export function mountEasy(el, form, o) {
     const out = [
       { id: 'cond', q: '오늘 몸 상태는 어때요?' },
       { id: 'sleep', q: '어젯밤 몇 시에 자고, 몇 시에 일어났어요?' },
-      ...(has('well') ? [{ id: 'well', q: '운동 시간 · 잠은 어땠어요?' }] : []),
-      { id: 'hurt', q: '오늘 다친 곳이 있나요?' },
+      ...(has('well') ? [{ id: 'well', q: kindNow() === 'match' ? '오늘 몸 기록' : '오늘 운동은 몇 분 했어요?' }, { id: 'sleepq', q: '어젯밤 얼마나 푹 잤어요?' }] : []),
+      { id: 'hurt', q: '오늘 다친 적이 있나요?', sub: '훈련 · 경기 중에 다쳐서 끝까지 못 했으면 골라요' },
+      { id: 'inj', q: '지금 얼마나 아파요?', sub: '안 아프면 0 그대로 두고 다음으로' },
+      ...(+form.querySelector('[name=injury]:checked')?.value > 0 || form.querySelector('[name=hurt]:checked')?.value ? [{ id: 'part', q: '어디가 아파요?', sub: '눌러서 고르거나 직접 적어요' }] : []),
       ...(form.querySelector('[data-rpe-box]')?.hidden ? [] : [{ id: 'rpe', q: `오늘 ${kindNow() === 'match' ? '경기' : '훈련'}, 얼마나 힘들었어요?` }]),
     ];
     if (kindNow() === 'match') { // 경기 일지
@@ -61,7 +63,9 @@ export function mountEasy(el, form, o) {
         const k = c.dataset.skey; const no = `${n + 1}번 장면 · `;
         out.push(
           { id: `c:${k}:pad`, card: c, part: 'pad', q: `${no}기억나는 장면을 그려요`, sub: '장면 이름을 적고 [장면 추가]를 눌러 그려요.' },
-          { id: `c:${k}:note`, card: c, part: 'note', q: `${no}${played === 'no' ? '밖에서 보니 어땠어요?' : '그때 어땠어요?'}` },
+          { id: `c:${k}:note`, card: c, part: 'note', q: `${no}어떤 상황이었어요?` },
+          { id: `c:${k}:gb`, card: c, part: 'gb', q: `${no}${played === 'no' ? '밖에서 보니 어땠어요?' : '잘한 점 · 아쉬운 점'}` },
+          { id: `c:${k}:next`, card: c, part: 'next', q: `${no}다음엔 이렇게` },
           { id: `c:${k}:ask`, card: c, part: 'ask', q: `${no}코치님께 묻고 싶은 게 있나요?`, sub: '없으면 그냥 다음으로 넘어가요.', last: n === sc.length - 1, scene: true },
         );
       });
@@ -74,9 +78,12 @@ export function mountEasy(el, form, o) {
       const k = c.dataset.skey; const no = cards.length > 1 ? `${n + 1}번 훈련 · ` : '';
       out.push(
         { id: `s:${k}:what`, card: c, part: 'what', q: `${no}오늘 어떤 훈련을 했어요?` },
+        { id: `s:${k}:did`, card: c, part: 'did', q: `${no}무엇을 했어요?`, sub: '한두 줄이면 돼요 · 말로 써도 돼요' },
         { id: `s:${k}:pad`, card: c, part: 'pad', q: `${no}그림으로 그려 봐요`, sub: '[장면 추가]를 누르면 그림판이 열려요. 그림은 꼭 그려요.' },
+        { id: `s:${k}:focus`, card: c, part: 'focus', q: `${no}얼마나 집중했어요?` },
         { id: `s:${k}:good`, card: c, part: 'good', q: `${no}잘된 건 뭐예요?`, sub: '눌러서 고르고, 하고 싶은 말을 더 적어요.' },
         { id: `s:${k}:hard`, card: c, part: 'hard', q: `${no}어려웠던 건 뭐예요?` },
+        { id: `s:${k}:next`, card: c, part: 'next', q: `${no}다음엔 이렇게 해 볼래요` },
         { id: `s:${k}:ask`, card: c, part: 'ask', q: `${no}코치님께 묻고 싶은 게 있나요?`, sub: '없으면 그냥 다음으로 넘어가요.', last: n === cards.length - 1 },
       );
     });
@@ -166,10 +173,11 @@ export function mountEasy(el, form, o) {
     } else {
       form.querySelectorAll(`[data-ez="${st.id}"]`).forEach((x) => { decorate(x); x.classList.add('ez-cur'); });
     }
-    const sendList = st.id === 'send' ? `<div class="ez-sum">${steps.slice(0, -1).map((s, n) => `<button type="button" data-ez-go="${n}"><span>${esc(s.q)}</span><em class="${filled(s) ? 'ok' : ''}">${filled(s) ? '씀' : '비어 있음'}</em></button>`).join('')}</div>` : '';
-    top.innerHTML = `<div class="ez-row"><span class="ez-date">${kindNow() === 'match' ? '경기' : '훈련'} 일지 · ${esc(o.dateLabel)}</span><button type="button" class="ez-full" data-ez-off>전체 보기</button></div>
-      <div class="ez-bars">${steps.map((_, n) => `<i class="${n <= i ? 'd' : ''}"></i>`).join('')}</div>
-      <span class="ez-count">${i + 1} / ${steps.length}</span>
+    // 확인 장: 꼭 필요한 것 중 빠진 곳만 (컨디션 · 잠 · 뛰었는지 · 뛴 시간 · 훈련 이름 · 그림) — 목록이 길어 끌어내리지 않게
+    const miss = st.id === 'send' ? steps.slice(0, -1).map((s, n) => ({ s, n })).filter(({ s }) => (['cond', 'sleep', 'mplay', 'mmin'].includes(s.id) || ['what', 'pad'].includes(s.part)) && !filled(s)) : [];
+    const sendList = st.id === 'send' ? `<p class="ez-done">${steps.length - 1 - miss.length} / ${steps.length - 1}장 썼어요${miss.length ? ` · 빈 곳 ${miss.length}` : ' · 빠진 곳 없어요'}</p>${miss.length ? `<div class="ez-sum">${miss.slice(0, 4).map(({ s, n }) => `<button type="button" data-ez-go="${n}"><span>${esc(s.q)}</span><em>쓰러 가기</em></button>`).join('')}${miss.length > 4 ? `<small class="ez-more">그 밖에 ${miss.length - 4}곳</small>` : ''}</div>` : ''}<button type="button" class="ez-link" data-ez-go="0">처음부터 다시 보기</button>` : '';
+    top.innerHTML = `<div class="ez-row"><span class="ez-date">${kindNow() === 'match' ? '경기' : '훈련'} 일지 · ${esc(o.dateLabel)}</span><span class="ez-count">${i + 1} / ${steps.length}</span><button type="button" class="ez-full" data-ez-off>전체 보기</button></div>
+      <div class="ez-bar"><i style="width:${Math.round(((i + 1) / steps.length) * 100)}%"></i></div>
       <h2 class="ez-q">${esc(st.q)}</h2>${st.sub ? `<p class="ez-sub">${esc(st.sub)}</p>` : ''}
       ${i === 0 ? `<button type="button" class="ez-link" data-ez-kind>${kindNow() === 'match' ? '오늘은 훈련이었어요 · 훈련 일지 쓰기' : '오늘은 경기였어요 · 경기 일지 쓰기'}</button>` : ''}${
       st.last && st.scene && form.querySelector('[data-add-scene3d]') ? '<button type="button" class="ez-link" data-ez-more3>3D (GK) 장면으로 하나 더</button>' : ''}${sendList}`;
@@ -227,7 +235,7 @@ export function mountEasy(el, form, o) {
     }
   });
   // 다쳤다고 고르면 자각도 장이 빠지고, 안 뛰었다고 고르면 뛴 시간 · 골 · 평점 장이 빠짐 → 목록 새로
-  form.querySelectorAll('[name=hurt], [name=m_played]').forEach((r) => r.addEventListener('change', () => { if (el.classList.contains('ez')) { const id = steps[i]?.id; steps = build(); setTimeout(() => show(Math.max(0, build().findIndex((s) => s.id === id))), 0); } }));
+  form.querySelectorAll('[name=hurt], [name=m_played], [name=injury]').forEach((r) => r.addEventListener('change', () => { if (el.classList.contains('ez')) { const id = steps[i]?.id; steps = build(); setTimeout(() => show(Math.max(0, build().findIndex((s) => s.id === id))), 0); } }));
 
   // 작은 그림을 누르면: 바로 화면 가득 그리기 (작은 화면에서 잘못 그리지 않게)
   form.addEventListener('pointerdown', (e) => {

@@ -462,7 +462,11 @@ export async function records(el) {
     p3 && isCoach() ? getDocs(query(tcol('logs'), where('kind', '==', 'match'))).catch(() => null) : null]);
   const ms = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
   // 시제품 3.0: 선수 경기 일지(상대 · 점수 · 골 · 실점 장면) → 확인하면 기록실로
-  const gathered = lsnap ? GL.gather(lsnap.docs.map((d) => d.data()), ms) : [];
+  // 같은 날 상대 이름이 달라 나뉜 경기를 코치가 '한 경기로 합치기' 한 날짜 (이 기기에 기억)
+  const MKEY = `ssaka-gl-merge:${state.team.id}`;
+  const mergedDays = new Set((() => { try { return JSON.parse(localStorage.getItem(MKEY) || '[]'); } catch { return []; } })());
+  const logsAll = lsnap ? lsnap.docs.map((d) => d.data()) : [];
+  let gathered = lsnap ? GL.gather(logsAll, ms, mergedDays) : [];
   const DKEY = `ssaka-gl-skip:${state.team.id}`;
   const dismissed = new Set((() => { try { return JSON.parse(localStorage.getItem(DKEY) || '[]'); } catch { return []; } })());
   const players = list.filter((m) => m.role === 'player');
@@ -500,7 +504,7 @@ export async function records(el) {
     rows.forEach((m) => (opp[m.opponent] ||= []).push(m));
 
     el.innerHTML = `${p3 ? `${pageHead('MATCH', '경기', isCoach() ? '<button class="btn" data-new>+ 경기 기록</button>' : '')}${GL.matchTabs('records')}` : pageHead('RECORDS', '경기 기록실', isCoach() ? '<button class="btn" data-new>+ 경기 기록</button>' : '')}
-    ${p3 ? GL.gatherHtml(gathered, dismissed, groups, compNames) : ''}
+    ${p3 ? GL.gatherHtml(gathered, dismissed, groups, compNames, mergedDays) : ''}
     ${GL.filterBar([['year', '년도', years.map((y) => [y, `${y}년`])], ['type', '경기', MATCH_TYPES.map((t) => [t, t])], ...(compNames.length ? [['comp', '대회명', compNames.map((c) => [c, c])]] : []), ...(groups.length ? [['age', '학년', groups.map((g) => [g, g])]] : [])], flt, `${rows.length}경기`)}
     <section class="rec-hero">
       <div class="rec-ring">
@@ -557,6 +561,8 @@ export async function records(el) {
     GL.bindGather(el, gathered, {
       players: [...players].sort(byName),
       skip: (g) => { dismissed.add(skipKey(g)); try { localStorage.setItem(DKEY, JSON.stringify([...dismissed])); } catch { /* */ } keepScroll(draw); },
+      // 한 경기로 합치기 · 다시 나누기 (그 날 기록실에 없는 일지만)
+      mergeDay: (d, on) => { if (on) mergedDays.add(d); else mergedDays.delete(d); try { localStorage.setItem(MKEY, JSON.stringify([...mergedDays])); } catch { /* */ } gathered = GL.gather(logsAll, ms, mergedDays); keepScroll(draw); },
       // 자세히 고치기: 지금 고른 값 그대로 경기 기록 창에서 (홈/원정 · 메모 · 장면 위치까지)
       detail: (g, r) => {
         const t = g.target;

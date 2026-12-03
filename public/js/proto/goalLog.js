@@ -163,30 +163,62 @@ export function journalSummary(m = {}) {
 const normName = (s) => String(s || '').toLowerCase().replace(/[\s·.\-_()]/g, '').replace(/^(fc)|(fc)$/g, '');
 const near = (a, b, d) => a != null && b != null && Math.abs(a - b) <= d;
 // logs: 경기 일지가 있는 선수 일지 · matches: 기록실 경기 → 경기마다 제안 하나
-export function gather(logs, matches) {
+// 상대 이름이 같은 팀인지: 띄어쓰기 · FC · 학년(U12 등) · 중/고/클럽 같은 꼬리만 다르면 같은 팀 (광주FC = 광주 = 광주 U14)
+const oppKey = (s) => { let k = normName(s).replace(/u\d{1,2}/g, '').replace(/^fc/, ''); let prev; do { prev = k; k = k.replace(/(fc|sc|유소년|축구단|축구클럽|클럽|아카데미|중학교|고등학교|초등학교|중|고|초)$/, ''); } while (k !== prev && k.length > 1); return k; }; // 끝에 붙은 꼬리만 (고양 · 중앙 같은 이름은 그대로)
+export function sameOpp(a, b) {
+  const x = oppKey(a); const y = oppKey(b);
+  if (!x || !y) return false;
+  if (x === y) return true;
+  if ((x.length >= 2 && y.includes(x)) || (y.length >= 2 && x.includes(y))) return true;
+  // 한 글자만 틀린 오타 (3글자 이상)
+  if (Math.min(x.length, y.length) >= 3 && Math.abs(x.length - y.length) <= 1) {
+    let i = 0; while (i < x.length && x[i] === y[i]) i++;
+    let j = 0; while (j < x.length - i && j < y.length - i && x[x.length - 1 - j] === y[y.length - 1 - j]) j++;
+    if (Math.max(x.length, y.length) - i - j <= 1) return true;
+  }
+  return false;
+}
+// logs: 경기 일지가 있는 선수 일지 · matches: 기록실 경기 → 경기마다 제안 하나
+// merged: 코치가 '한 경기로 합치기'를 누른 날짜들 (그 날은 기록실에 없는 일지를 모두 한 경기로)
+export function gather(logs, matches, merged = new Set()) {
   const ml = logs.filter((l) => l.kind === 'match' && l.match && l.submitted);
   const groups = new Map();
+  const add = (key, date, target, l) => { if (!groups.has(key)) groups.set(key, { key, date, target, logs: [] }); groups.get(key).logs.push(l); };
+  const loose = []; // 기록실 경기를 못 찾은 일지
   ml.forEach((l) => {
     const m = l.match;
     const sameDay = matches.filter((x) => x.date === l.date);
-    const target = (m.gameId && matches.find((x) => x.id === m.gameId)) || (sameDay.length === 1 && (!m.ageGroup || !sameDay[0].ageGroup || sameDay[0].ageGroup === m.ageGroup) ? sameDay[0] : null)
+    const target = (m.gameId && matches.find((x) => x.id === m.gameId))
+      || (sameDay.length === 1 && (!m.ageGroup || !sameDay[0].ageGroup || sameDay[0].ageGroup === m.ageGroup) ? sameDay[0] : null)
+      || (m.opponent ? sameDay.find((x) => x.opponent && sameOpp(x.opponent, m.opponent) && (!m.ageGroup || !x.ageGroup || x.ageGroup === m.ageGroup)) : null) // 그 날 경기가 여럿이면 상대 이름으로
       || (m.ageGroup ? sameDay.find((x) => x.ageGroup === m.ageGroup) : null);
-    const key = target ? `id:${target.id}` : `${l.date}|${m.ageGroup || ''}`;
-    if (!groups.has(key)) groups.set(key, { key, date: l.date, target, logs: [] });
-    groups.get(key).logs.push(l);
+    if (target) add(`id:${target.id}`, l.date, target, l); else loose.push(l);
   });
-  // 학년을 안 적은 일지(기록실 경기도 못 찾음)는 같은 날 다른 묶음이 있으면 거기에 합침 → 같은 경기가 여러 장으로 갈라지지 않게
-  for (const [k, g] of [...groups]) {
-    if (g.target || !k.endsWith('|')) continue;
-    const others = [...groups.values()].filter((x) => x !== g && x.date === g.date);
-    if (!others.length) continue;
-    others.sort((a, b) => b.logs.length - a.logs.length)[0].logs.push(...g.logs);
-    groups.delete(k);
-  }
+  // 기록실에 없는 일지: 날짜마다 상대 이름으로 묶음 (학년이 다르면 따로) · 상대를 안 적은 일지는 그 날 가장 큰 묶음에
+  const days = [...new Set(loose.map((l) => l.date))];
+  days.forEach((d) => {
+    const ls = loose.filter((l) => l.date === d);
+    if (merged.has(d)) { ls.forEach((l) => add(`${d}|*`, d, null, l)); return; }
+    const cl = [];
+    ls.filter((l) => (l.match.opponent || '').trim()).forEach((l) => {
+      const o = l.match.opponent.trim(); const a = l.match.ageGroup || '';
+      const c = cl.find((x) => x.opps.some((y) => sameOpp(y, o)) && (!a || !x.age || x.age === a));
+      if (c) { c.logs.push(l); c.opps.push(o); if (!c.age) c.age = a; } else cl.push({ logs: [l], opps: [o], age: a });
+    });
+    ls.filter((l) => !(l.match.opponent || '').trim()).forEach((l) => {
+      const a = l.match.ageGroup || '';
+      const c = cl.filter((x) => !a || !x.age || x.age === a).sort((p, q) => q.logs.length - p.logs.length)[0];
+      if (c) c.logs.push(l); else cl.push({ logs: [l], opps: [], age: a });
+    });
+    cl.forEach((c, i) => c.logs.forEach((l) => add(`${d}|${i}`, d, null, l)));
+  });
   // 이미 기록실에 있는 경기는 새로 적힌 골 · 도움 · 실점 장면이 있을 때만
   const hasScene = (l) => ['goals', 'assistsMine', 'conceded'].some((k) => (l.match[k] || []).length);
-  return [...groups.values()].map((g) => merge(g)).filter((g) => g.pending.length && (!g.target || g.pending.some(hasScene)))
+  const out = [...groups.values()].map((g) => merge(g)).filter((g) => g.pending.length && (!g.target || g.pending.some(hasScene)))
     .sort((a, b) => (a.date < b.date ? 1 : -1));
+  // 같은 날 기록실에 없는 경기가 둘 이상이면: 상대 이름이 달라서 나눈 것 — 날짜 줄에 알리고 '한 경기로 합치기'
+  out.forEach((g) => { g.split = !g.target && out.filter((x) => x.date === g.date && !x.target).length > 1; });
+  return out;
 }
 function merge(g) {
   const used = new Set(g.target?.fromLogs || []);
@@ -195,9 +227,10 @@ function merge(g) {
   const L = g.logs;
   const pick = (f) => { const t = tally(L.map(f).filter((v) => v !== '' && v != null).map(String)); return { v: t[0]?.[0] ?? '', all: t, conflict: t.length > 1 }; };
   // 상대팀: 띄어쓰기 · FC 차이는 같은 팀으로
-  const opp = {}; L.forEach((l) => { const o = (l.match.opponent || '').trim(); if (!o) return; const k = normName(o) || o; (opp[k] ||= []).push(o); });
+  const opp = {}; L.forEach((l) => { const o = (l.match.opponent || '').trim(); if (!o) return; const k = Object.keys(opp).find((kk) => sameOpp(kk, o)) || o; (opp[k] ||= []).push(o); });
   const oppT = Object.values(opp).sort((a, b) => b.length - a.length);
-  g.opponent = { v: oppT[0] ? tally(oppT[0])[0][0] : '', all: tally(L.map((l) => (l.match.opponent || '').trim()).filter(Boolean)), conflict: oppT.length > 1 };
+  const allOpp = tally(L.map((l) => (l.match.opponent || '').trim()).filter(Boolean));
+  g.opponent = { v: oppT[0] ? tally(oppT[0])[0][0] : '', all: allOpp, conflict: allOpp.length > 1, otherTeam: oppT.length > 1 };
   g.gf = pick((l) => l.match.gf); g.ga = pick((l) => l.match.ga);
   g.type = pick((l) => l.match.type); g.age = pick((l) => l.match.ageGroup);
   // 득점 장면: 골 넣은 선수가 적은 골 + 도움 준 선수가 적은 도움(같은 선수 · 3분 안이면 같은 골)
@@ -256,7 +289,7 @@ function sceneTables(g) {
   return `${maps}${fr ? `<div class="tbl-scroll"><table class="gl-scene"><caption>득점 <b>${g.goals.length}</b></caption><tr><th></th><th>분</th><th>골</th><th>도움</th><th>상황</th><th>위치</th></tr>${fr}</table></div>` : ''}
     ${ar ? `<div class="tbl-scroll"><table class="gl-scene against"><caption>실점 <b>${g.conceded.length}</b></caption><tr><th></th><th>분</th><th>상황</th><th>위치</th><th>적은 선수</th></tr>${ar}</table></div>` : ''}`;
 }
-export function gatherHtml(list, dismissed, groups = [], compNames = []) {
+export function gatherHtml(list, dismissed, groups = [], compNames = [], merged = new Set()) {
   const show = list.filter((g) => !dismissed.has(g.key + g.logIds.join(',')));
   if (!show.length) return '';
   const days = [...new Set(show.map((g) => g.date))].sort().reverse();
@@ -265,8 +298,10 @@ export function gatherHtml(list, dismissed, groups = [], compNames = []) {
   const sumOf = (g, i) => { const t = g.target; const lb = t ? `${t.matchType || ''}${t.ageGroup ? ` · ${t.ageGroup}` : ''} vs ${t.opponent || ''}` : `${g.type.v || '경기'}${g.age.v ? ` · ${g.age.v}` : ''} vs ${g.opponent.v || '상대 미정'}`;
     return `<summary class="gl-sum"><span class="gl-no">${CIRC[i] || i + 1}</span><b class="gl-sum-t">${esc(lb)}</b><span class="gl-sum-sc" data-sum-sc>${t ? `${+t.gf} : ${+t.ga}` : `${+g.gf.v || 0} : ${+g.ga.v || 0}`}</span>
       <small class="gl-sum-n">골 ${g.goals.length} · 실점 ${g.conceded.length} · 일지 ${g.logs.length}명</small>${t?.venue ? '' : `<span class="gl-sum-ven" role="group" aria-label="홈/원정">${[['home', '홈'], ['away', '원정'], ['neutral', '중립']].map(([v, l]) => `<button type="button" data-sumven="${v}">${l}</button>`).join('')}</span>`}<em class="gl-sum-v" data-sum-v hidden></em><i class="gl-sum-open">확인 · 고치기</i></summary>`; };
-  const dayHtml = (d) => { const gs = show.filter((g) => g.date === d); return `<section class="gl-day" data-day="${esc(d)}">
+  const dayHtml = (d) => { const gs = show.filter((g) => g.date === d); const sp = gs.filter((g) => g.split); return `<section class="gl-day" data-day="${esc(d)}">
       <div class="gl-dayrow"><h4>${dayLabel(d)} <small class="muted">경기 ${gs.length}개</small></h4><button type="button" class="btn sm gl-upday" data-gl-day="${esc(d)}">${gs.length > 1 ? `${gs.length}경기 ` : ''}올리기</button></div>
+      ${sp.length > 1 ? `<p class="gl-split">이 날 경기가 <b>${sp.length}개</b>로 보여요 — ${sp.every((g) => sameOpp(g.opponent.v, sp[0].opponent.v)) ? '학년이 달라서' : '선수들이 적은 상대가 달라서'} 나눴어요 (${sp.map((g) => `${esc(g.opponent.v || '상대 안 적음')}${g.age.v && !String(g.opponent.v || '').includes(g.age.v) ? ` ${esc(g.age.v)}` : ''} ${g.logs.length}명`).join(' · ')}). 같은 경기면 <button type="button" class="link-btn" data-gl-merge="${esc(d)}">한 경기로 합치기</button></p>` : ''}
+      ${merged.has(d) ? `<p class="gl-split ok">이 날은 한 경기로 합쳐 두었어요. <button type="button" class="link-btn" data-gl-unmerge="${esc(d)}">다시 나누기</button></p>` : ''}
       ${gs.map((g, i) => { const t = g.target; return `<details class="gl-fold">${sumOf(g, i)}<article class="gl-prop" data-gi="${list.indexOf(g)}">
         <header><span class="gl-no">${CIRC[i] || i + 1}</span>
           ${t ? `<strong>${esc(t.matchType || '')}${t.compName ? ` · ${esc(t.compName)}` : ''}${t.ageGroup ? ` · ${esc(t.ageGroup)}` : ''} vs ${esc(t.opponent)}</strong><small class="gl-in">기록실에 있는 경기 · 장면만 더해요</small>`
@@ -279,7 +314,7 @@ export function gatherHtml(list, dismissed, groups = [], compNames = []) {
           ${groups.length ? `<label><span>학년</span><select data-age>${options([['', '선택'], ...groups], g.age.v)}</select></label>` : ''}`}
           ${(t ? t.matchType : g.type.v || MATCH_TYPES[0]) === '연습경기' && t ? '' : `<label class="gl-comp" data-comp ${(t ? t.matchType : g.type.v || MATCH_TYPES[0]) === '연습경기' ? 'hidden' : ''}><span>대회명</span><input data-comp-in list="gl-comp-names" maxlength="40" autocomplete="off" placeholder="예: 2026 춘계 전국중등대회" value="${esc(t?.compName || '')}"></label>`}
           <div class="gl-venue" role="group" aria-label="홈/원정"><span>홈/원정</span>${[['home', '홈'], ['away', '원정'], ['neutral', '중립']].map(([v, l]) => `<button type="button" data-venue="${v}" class="${(t?.venue || '') === v ? 'on' : ''}">${l}</button>`).join('')}</div></div>
-        ${!t && (g.opponent.conflict || g.gf.conflict || g.ga.conflict) ? `<div class="gl-diff"><b>선수마다 다르게 적었어요</b> <small class="muted">누르면 그 값으로 바뀌어요</small>
+        ${!t && (g.opponent.conflict || g.gf.conflict || g.ga.conflict) ? `<div class="gl-diff"><b>선수마다 다르게 적었어요</b> <small class="muted">누르면 그 값으로 바뀌어요${g.opponent.otherTeam ? ' · <b class="gl-warn">다른 팀 이름이 섞여 있어요 — 맞는지 확인해 주세요</b>' : ''}</small>
           ${g.opponent.conflict ? `<div><span>상대</span>${chips('opp', g.opponent)}</div>` : ''}${g.gf.conflict ? `<div><span>득점</span>${chips('gf', g.gf)}</div>` : ''}${g.ga.conflict ? `<div><span>실점</span>${chips('ga', g.ga)}</div>` : ''}</div>` : ''}
         ${sceneTables(g)}
         <div class="gl-extra" data-extra hidden></div>
@@ -316,7 +351,9 @@ export function readProp(card, g) {
     nGoals: goals.length, nConc: conceded.length,
   };
 }
-export function bindGather(root, list, { skip, detail, upload, players = [] }) {
+export function bindGather(root, list, { skip, detail, upload, players = [], mergeDay = null }) {
+  root.querySelectorAll('[data-gl-merge]').forEach((b) => (b.onclick = () => mergeDay?.(b.dataset.glMerge, true)));
+  root.querySelectorAll('[data-gl-unmerge]').forEach((b) => (b.onclick = () => mergeDay?.(b.dataset.glUnmerge, false)));
   root.querySelectorAll('.gl-prop').forEach((card) => {
     const g = list[+card.dataset.gi];
     const warn = () => {

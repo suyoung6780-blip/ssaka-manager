@@ -5752,3 +5752,113 @@ html:has(.studio.st-full) .modal-wrap, html:has(.studio.st-phone) .modal-wrap, h
 .gl-gather .gl-fold:last-child { margin-bottom: 0; }
 /* 일지 몰아보기: 작은 폰(360)에서 고르는 칸이 옆으로 넘치던 것 */
 @media (max-width: 560px) { .jr-row, .jr-row > *, .jr-row select, .jr-dates { max-width: 100%; min-width: 0; box-sizing: border-box; } }
+
+/* 쉬운 쓰기: 한 장이 한 화면에 들어가게 (끌어내리지 않게) — 머리는 한 줄 · 칸 · 버튼은 알맞게 */
+.ez .ez-top { gap: 6px; margin-bottom: 12px; }
+.ez .ez-row { gap: 10px; }
+.ez .ez-date { font-size: 13px; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ez .ez-count { font-size: 12px; color: var(--sub); flex: none; }
+.ez .ez-full { margin-left: 0; padding: 5px 9px; font-size: 12px; flex: none; }
+.ez-bar { height: 4px; border-radius: 2px; background: var(--surface3); overflow: hidden; }
+.ez-bar i { display: block; height: 100%; background: var(--pri); border-radius: 2px; transition: width .2s; }
+.ez .ez-q { font-size: 20px; margin-top: 4px; }
+.ez .ez-sub { font-size: 13px; }
+.ez textarea { min-height: 76px; }
+.ez .ez-chip { min-height: 38px; font-size: 14px; padding: 0 12px; }
+.ez .ez-chips { gap: 6px; margin-bottom: 8px; }
+.ez .scale span { min-height: 46px; }
+.ez .scale[data-scale="condition"] span { min-height: 50px; }
+.ez .ez-mic { width: 58px; }
+.ez .ez-done { margin: 4px 0 0; font-size: 15px; font-weight: 800; }
+.ez .ez-more { color: var(--muted); font-size: 12px; }
+.ez .site-foot, .ez ~ .site-foot { display: none; }
+/* 그림 장: 작은 그림은 화면 안에 들어오게 높이를 줄임 (누르면 크게) */
+.ez .pad:not(.pad-full) .pad-svg { max-height: calc(100svh - 360px); width: auto; max-width: 100%; display: block; margin: 0 auto; }
+@media (max-height: 700px) {
+  .ez .ez-q { font-size: 18px; }
+  .ez textarea { min-height: 64px; }
+  .ez .scale span { min-height: 42px; font-size: 15px; }
+  .ez .scale[data-scale="condition"] span { min-height: 44px; }
+  .ez .hurt-pick span { min-height: 44px; }
+  .ez .ez-nav .btn { min-height: 46px; }
+}
+
+/* 아주 작은 휴대폰(320 · 높이 600 이하): 한 장이 한 화면에 들어가게 조금 더 줄임 */
+@media (max-height: 600px) {
+  .ez .ez-sub { display: none; }
+  .ez .ez-q { font-size: 17px; margin-top: 2px; }
+  .ez .ez-top { margin-bottom: 8px; }
+  .ez textarea { min-height: 56px; }
+  .ez .scale span { min-height: 38px; font-size: 14px; padding: 4px 2px; }
+  .ez .scale[data-scale="condition"] span { min-height: 40px; }
+  .ez .ez-chip { min-height: 34px; font-size: 13px; }
+  .ez .ez-nav { padding-top: 8px; }
+  .ez .ez-nav .btn { min-height: 42px; }
+}
+@media (max-width: 340px) {
+  .ez .mj-half { gap: 6px; }
+  .ez .mj-half .chip { min-height: 38px; padding: 0 10px; font-size: 13px; }
+  .ez .mj-half input { width: 56px; min-height: 40px; }
+  .ez .mj-min-h { flex-wrap: wrap; gap: 6px; }
+}
+.ez .jsum > h4 { display: none; } /* 질문(오늘을 정리해요)과 같은 말 */
+@media (max-height: 600px) {
+  .ez .mj-min { padding: 10px; gap: 6px; }
+  .ez .mj-half input { min-height: 38px; }
+  .ez .mj-half .chip { min-height: 36px; }
+}
+@media (max-height: 600px) { .ez .mj-min > p.muted.small { display: none; } .ez .mj-min-t { margin: 0; } }
+
+.ez .sess-row > span { display: none; } /* 질문과 같은 말 (얼마나 집중했나요?) */
+
+/* ───────── 첫 화면 A안: 한 줄 머리 · 지금 할 일 · 바로가기 ───────── */
+.hm-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 14px; flex-wrap: wrap; margin: 4px 0 16px; }
+.hm-title { min-width: 0; }
+.hm-title h1 { margin: 2px 0 0; font-size: 24px; font-weight: 900; line-height: 1.25; }
+.hm-hello { margin: 4px 0 0; color: var(--sub); font-size: 13.5px; }
+.hm-stats { display: flex; gap: 8px; flex-wrap: wrap; }
+.hm-stats a { display: flex; flex-direction: column; gap: 1px; padding: 8px 14px; border: 1px solid var(--line2); border-radius: var(--r); background: var(--surface); color: var(--text); text-decoration: none; min-width: 84px; }
+.hm-stats small { font-size: 11.5px; color: var(--sub); }
+.hm-stats b { font-size: 16px; font-weight: 900; font-variant-numeric: tabular-nums; }
+.now-card .card-head small { font-size: 12px; }
+.now-list { list-style: none; margin: 0; padding: 0; }
+.now-list li { display: grid; grid-template-columns: 128px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 11px 0; border-top: 1px solid var(--line); }
+.now-list li:first-child { border-top: 0; }
+.now-k { font-size: 13px; font-weight: 800; color: var(--sub); }
+.now-list li.hot .now-k { color: #ff5a4a; }
+.now-list li.warn .now-k { color: #ffb020; }
+.now-t { font-size: 14px; min-width: 0; overflow-wrap: anywhere; }
+.now-t span { color: var(--sub); }
+.now-list .btn { white-space: nowrap; }
+.hm-links { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); gap: 8px; margin: 0 0 16px; }
+.hm-links a { text-align: center; padding: 12px 8px; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); color: var(--text); text-decoration: none; font-size: 13.5px; font-weight: 700; }
+.todo-fold { padding: 0; }
+.todo-fold > summary { cursor: pointer; padding: 14px 16px; font-weight: 800; font-size: 14px; color: var(--sub); }
+.todo-fold[open] > summary { border-bottom: 1px solid var(--line); }
+.todo-fold [data-todo] { padding: 0 4px 6px; }
+@media (max-width: 600px) {
+  .hm-title h1 { font-size: 20px; }
+  .hm-stats { width: 100%; }
+  .hm-stats a { flex: 1 1 0; min-width: 0; padding: 8px 10px; }
+  .now-list li { grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; }
+  .now-k { grid-column: 1 / -1; }
+}
+/* 첫 화면 이번 주: 휴대폰에서는 옆으로 넘기는 한 줄 (요일마다 세로로 길게 늘어서지 않게) */
+@media (max-width: 600px) {
+  .week-card .wk { display: flex !important; grid-template-columns: none !important; overflow-x: auto; gap: 6px; scroll-snap-type: x proximity; padding-bottom: 4px; }
+  .week-card .wk-day { flex: 0 0 108px; min-height: 96px; scroll-snap-align: start; }
+  .week-card .wk-legend { display: none; }
+}
+/* 모은 경기: 같은 날 상대가 달라 나눈 경기 알림 · 합치기 */
+.gl-split { margin: 0 0 10px; padding: 10px 12px; border-radius: var(--r-sm); background: rgba(255, 176, 32, 0.1); border: 1px solid rgba(255, 176, 32, 0.35); font-size: 13px; line-height: 1.55; }
+.gl-split.ok { background: var(--pri-soft); border-color: rgba(57, 231, 95, 0.35); }
+.gl-split .link-btn { font-weight: 800; }
+.gl-warn { color: #ffb020; }
+
+/* 지도자에게: 이 화면을 선수도 보는지 한 줄 */
+.vis-note { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin: -4px 0 14px; padding: 8px 12px; border-radius: var(--r-sm); background: var(--surface); border: 1px solid var(--line); font-size: 12.5px; color: var(--sub); }
+.vis-note b { flex: none; display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text); }
+.vis-note b::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+.vis-note.vis-all b::before { background: #39e75f; }
+.vis-note.vis-part b::before { background: #ffb020; }
+.vis-note span { min-width: 0; flex: 1 1 240px; }

@@ -155,16 +155,16 @@ function mySessCard(key, i, v = {}, ans = null) {
   return `<article class="sess mine" data-skey="${key}">
     <div class="sess-main">
     <header data-ezp="what"><span class="bno">${i + 1}</span><input class="sess-name" name="${f('name')}" maxlength="40" value="${esc(v.name || '')}" placeholder="훈련 이름 (예: 써드맨 4v2 론도)"><button type="button" class="link-btn small" data-sdel>삭제</button></header>
-    <label class="sess-did" data-ezp="what">무엇을 했나요?<textarea name="${f('did')}" rows="2" placeholder="예) 4명이 원을 만들고 2명이 가운데서 공을 뺏는 론도. 2터치 제한">${esc(v.did || '')}</textarea></label>
-    <div class="sess-row" data-ezp="good"><span>얼마나 집중했나요?</span>${scale(f('focus'), 5, v.focus, FOCUS)}</div>
+    <label class="sess-did" data-ezp="did">무엇을 했나요?<textarea name="${f('did')}" rows="2" placeholder="예) 4명이 원을 만들고 2명이 가운데서 공을 뺏는 론도. 2터치 제한">${esc(v.did || '')}</textarea></label>
+    <div class="sess-row" data-ezp="focus"><span>얼마나 집중했나요?</span>${scale(f('focus'), 5, v.focus, FOCUS)}</div>
     <div class="grid3 sess-fields">
       <label data-ezp="good" data-ezchips="good">잘된 점<textarea name="${f('good')}" rows="2" placeholder="예) 첫 터치로 방향 전환">${esc(v.good || '')}</textarea></label>
       <label data-ezp="hard" data-ezchips="hard">어려웠던 점<textarea name="${f('hard')}" rows="2" placeholder="예) 압박 오면 공을 뺏겼어요">${esc(v.hard || '')}</textarea></label>
-      <label data-ezp="hard">다음엔 이렇게<textarea name="${f('next')}" rows="2" placeholder="예) 받기 전에 어깨 너머 보기">${esc(v.next || '')}</textarea></label>
+      <label data-ezp="next">다음엔 이렇게<textarea name="${f('next')}" rows="2" placeholder="예) 받기 전에 어깨 너머 보기">${esc(v.next || '')}</textarea></label>
     </div>
     <div class="sess-padbox" data-ezp="pad">${gk3dAllowed() ? `<div class="sess-padkind" role="group" aria-label="그림 종류"><button type="button" class="btn sm ${v.gk3d ? 'ghost' : ''}" data-pk="2d">전술보드</button><button type="button" class="btn sm ${v.gk3d ? '' : 'ghost'}" data-pk="3d">3D (GK)</button></div>` : ''}<div data-spadbox></div></div>
     <label class="sess-ask" data-ezp="ask">코치님께 질문 <small class="muted">(이 훈련에서 궁금한 점 — 코치님이 바로 아래에 답해 주세요)</small><textarea name="${f('ask')}" rows="2" placeholder="예) 압박이 올 때 몸을 어느 쪽으로 열어야 하나요?">${esc(v.ask || '')}</textarea></label>
-    ${ans?.text ? `<div class="sess-ans" data-ezp="ask"><span class="tag solid">코치 답변${ans.by ? ` · ${esc(ans.by)}` : ''}</span><p>${text(ans.text)}</p></div>` : v.ask ? '<p class="muted small sess-wait">코치님 답변을 기다리는 중이에요</p>' : ''}
+    ${ans?.text ? `<div class="sess-ans" data-ezp="ask"><span class="tag solid">코치 답변${ans.by ? ` · ${esc(ans.by)}` : ''}</span><p>${text(ans.text)}</p></div>` : v.ask ? '<p class="muted small sess-wait" data-ezp="ask">코치님 답변을 기다리는 중이에요</p>' : ''}
     </div>
   </article>`;
 }
@@ -299,7 +299,7 @@ export async function daily(el, _p, date0) {
           <div class="tpick-l"><span>기상 시간</span>${timePick('wakeTime', l.wakeTime, false)}</div>
         </div>
         <p class="muted small" data-sleep></p></div>
-        ${hasFeature('wellness') ? `<div data-ez="well">${dailyFields(l, plans.reduce((a, p) => a + (p.blocks || []).reduce((x, b) => x + (+b.min || 0), 0), 0), { ...bodyNeed, match: tabNow === 'match' })}${scale('sleepQ', 5, l.sleepQ, SLEEP_Q)}</div>` : ''}
+        ${hasFeature('wellness') ? (() => { const wf = dailyFields(l, plans.reduce((a, p) => a + (p.blocks || []).reduce((x, b) => x + (+b.min || 0), 0), 0), { ...bodyNeed, match: tabNow === 'match' }); const cut = wf.lastIndexOf('<h4>'); return `<div data-ez="well">${wf.slice(0, cut)}</div><div data-ez="sleepq">${wf.slice(cut)}${scale('sleepQ', 5, l.sleepQ, SLEEP_Q)}</div>`; })() : ''}
         <div data-ez="hurt"><h4 data-ezq>오늘 다쳤나요? <small class="muted">훈련 · 경기 중에 다쳐서 끝까지 못 했으면 골라 주세요</small></h4>
         <div class="hurt-pick">${[['', '안 다쳤어요'], ['train', '훈련 중 부상'], ['match', '경기 중 부상']].map(([v, t]) => `<label><input type="radio" name="hurt" value="${v}" ${(l.hurt || '') === v ? 'checked' : ''}><span>${t}</span></label>`).join('')}</div>
         <div class="hurt-box" data-hurt-box ${l.hurt ? '' : 'hidden'}>
@@ -310,9 +310,9 @@ export async function daily(el, _p, date0) {
         <h4 data-ezq>자각도 <small class="muted">운동 강도를 스스로 느낀 정도 (RPE · 1 매우 쉬움 ~ 10 최대)</small></h4>
         ${scale('rpe', 10, l.rpe)}
         </div>
-        <div data-ez="hurt"><h4>부상도 <small class="muted">0 없음 ~ 10 출전 불가</small></h4>
-        ${scale('injury', 11, l.injury ?? 0)}
-        <label data-ezchips="part">부상 부위<input name="injuryPart" value="${esc(l.injuryPart || '')}" placeholder="예) 왼쪽 발목"></label></div>
+        <div data-ez="inj"><h4>부상도 <small class="muted">0 없음 ~ 10 출전 불가</small></h4>
+        ${scale('injury', 11, l.injury ?? 0)}</div>
+        <div data-ez="part"><label data-ezchips="part">부상 부위<input name="injuryPart" value="${esc(l.injuryPart || '')}" placeholder="예) 왼쪽 발목"></label></div>
       </section>
     </div>
 
@@ -507,12 +507,12 @@ export async function daily(el, _p, date0) {
   const sceneBox = el.querySelector('[data-scenes]');
   const sAns = (sc) => {
     const a = (l.answers || {})[`m_${sc.key}`];
-    return a?.text ? `<div class="sess-ans" data-ezp="ask"><span class="tag solid">코치 답변${a.by ? ` · ${esc(a.by)}` : ''}</span><p>${text(a.text)}</p></div>` : sc.ask ? '<p class="muted small sess-wait">코치님 답변을 기다리는 중이에요</p>' : '';
+    return a?.text ? `<div class="sess-ans" data-ezp="ask"><span class="tag solid">코치 답변${a.by ? ` · ${esc(a.by)}` : ''}</span><p>${text(a.text)}</p></div>` : sc.ask ? '<p class="muted small sess-wait" data-ezp="ask">코치님 답변을 기다리는 중이에요</p>' : '';
   };
   // 장면 칸: 뛴 선수(내 플레이) · 안 뛴 선수(밖에서 본 경기)마다 이름 · 예시가 다름
   const sceneField = (k, v, cls = '') => {
     const [y, n] = SCENE_LB[k];
-    return `<label class="${cls}" data-ezp="note"><span data-play="yes">${y[0]}</span><span data-play="no">${n[0]}</span><textarea rows="2" ${k === 'note' ? 'data-scene-note' : `data-sf="${k}"`} data-ph-yes="${y[1]}" data-ph-no="${n[1]}">${v}</textarea></label>`;
+    return `<label class="${cls}" data-ezp="${k === 'note' ? 'note' : k === 'next' ? 'next' : 'gb'}"><span data-play="yes">${y[0]}</span><span data-play="no">${n[0]}</span><textarea rows="2" ${k === 'note' ? 'data-scene-note' : `data-sf="${k}"`} data-ph-yes="${y[1]}" data-ph-no="${n[1]}">${v}</textarea></label>`;
   };
   const addScene = (sc = {}) => {
     const wrap = document.createElement('div');

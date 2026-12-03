@@ -44,6 +44,8 @@ export function quotaNotice() {
 }
 export function fail(e) {
   console.error(e);
+  // 버튼을 눌렀다가 실패한 것: 운영자 오류 기록에 남김 (어느 화면 · 무슨 오류) — 로그인 · 비밀번호 틀림 같은 건 빼고
+  if (!String(e?.code || '').startsWith('auth/')) import('./errlog.js').then((m) => m.logError('action', e, { info: `${location.hash} · ${innerWidth}px · ${String(e?.stack || '').split('\n').slice(0, 2).join(' | ')}` })).catch(() => {});
   if (isQuota(e)) { quotaNotice(); toast(quotaHooks.isAdmin() ? 'Firebase 무료 사용량 초과 — 맨 위 안내를 보세요' : '지금 연결이 원활하지 않아요. 잠시 후 다시 시도해 주세요.'); return; }
   const msg = {
     'permission-denied': '권한이 없습니다.',

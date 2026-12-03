@@ -25,13 +25,13 @@ export function questionsOf(l, id) {
 
 // 최근 7일 팀 일지 (5분 보관)
 export async function recentLogs(tid) {
-  const k = `ssaka.home7.${tid}`;
+  const k = `ssaka.home7b.${tid}`; // b: 경기 일지 요약(gm) 같이 보관
   if (!auth.demo) try { const c = JSON.parse(sessionStorage.getItem(k) || 'null'); if (c && Date.now() - c.at < 5 * 60e3 && c.day === todayStr()) return c.logs; } catch { /* */ }
   const from = addDays(todayStr(), -6);
   const snap = await getDocs(query(collection(db, 'teams', tid, 'logs'), where('date', '>=', from))).catch(() => null);
   const logs = snap ? snap.docs.map((d) => {
     const x = d.data();
-    return { id: d.id, uid: x.uid, name: x.name, date: x.date, condition: x.condition, injury: x.injury, injuryPart: x.injuryPart, hurt: x.hurt, sleep: sleepOf(x), rpe: x.rpe, trainMin: x.trainMin, submitted: !!x.submitted, q: questionsOf(x, d.id).filter((q) => !q.ans?.text).map(({ key, ask, where }) => ({ key, ask, where })) };
+    return { id: d.id, uid: x.uid, name: x.name, date: x.date, condition: x.condition, injury: x.injury, injuryPart: x.injuryPart, hurt: x.hurt, sleep: sleepOf(x), rpe: x.rpe, trainMin: x.trainMin, submitted: !!x.submitted, kind: x.kind || '', gm: x.kind === 'match' && x.match ? (({ gameId, ageGroup, opponent, gf, ga, type, goals, assistsMine, conceded }) => ({ gameId, ageGroup, opponent, gf, ga, type, goals, assistsMine, conceded }))(x.match) : null, q: questionsOf(x, d.id).filter((q) => !q.ans?.text).map(({ key, ask, where }) => ({ key, ask, where })) };
   }) : [];
   try { sessionStorage.setItem(k, JSON.stringify({ at: Date.now(), day: todayStr(), logs })); } catch { /* */ }
   return logs;
@@ -70,7 +70,7 @@ export const quickBar = () => `<nav class="cd-quick">
 </nav>`;
 export const deskSkeleton = () => Array.from({ length: 4 }, () => '<section class="card hcard cd-skel"></section>').join('');
 
-export async function coachDesk(box, { sched, matches, plans, players, logs, todaySubmitted = 0 }) {
+export async function coachDesk(box, { sched, matches, plans, players, logs, todaySubmitted = 0, compact = false }) {
   const tid = state.team.id;
   const today = todayStr();
   // 오늘 훈련에 넣은 훈련 프로그램 (작전판) — 필요한 것만 읽음
@@ -144,7 +144,7 @@ export async function coachDesk(box, { sched, matches, plans, players, logs, tod
       : `<p class="muted small">${todays.length ? '오늘 훈련 안내는 아직 없어요.' : '오늘은 일정 · 훈련이 없어요.'}</p>`}
   </section>`;
 
-  box.innerHTML = `${coachSeasonCard(players)}${trainCard}${statusCard}${qCard}${nextCard}`;
+  box.innerHTML = compact ? `${coachSeasonCard(players)}${trainCard}${nextCard}` : `${coachSeasonCard(players)}${trainCard}${statusCard}${qCard}${nextCard}`;
 
   box.querySelectorAll('[data-q]').forEach((li) => (li.onclick = () => {
     const [date, uid] = li.dataset.q.split('|');
@@ -154,6 +154,29 @@ export async function coachDesk(box, { sched, matches, plans, players, logs, tod
   box.querySelectorAll('[data-present]').forEach((b) => (b.onclick = async () => {
     const p = progs.find((x) => x?.id === b.dataset.present);
     if (p) (await import('./training.js')).present(p);
+  }));
+  return { hurtNow, watch, qs, pName };
+}
+
+// ───────── 첫 화면 '지금 할 일' (지도자): 급한 것부터 한 칸에 — 줄마다 바로가기 ─────────
+export function nowCard(box, { desk, players, todaySubmitted, waitingN = 0, idp = null, gathered = 0 }) {
+  if (!box) return;
+  const rows = [];
+  const { hurtNow = [], watch = [], qs = [], pName = (u, n) => esc(n || '') } = desk || {};
+  if (qs.length) rows.push({ lv: 'hot', k: `답 안 한 질문 ${qs.length}`, t: `<b>${pName(qs[0].uid, qs[0].name)}</b> <span>"${esc(cut(qs[0].ask, 34))}"</span>`, btn: '답하기', q: qs[0] });
+  if (hurtNow.length || watch.length) rows.push({ lv: hurtNow.length ? 'hot' : 'warn', k: `부상 · 주의 ${hurtNow.length + watch.length}`, t: [...hurtNow.map((x) => `<b>${pName(x.uid, x.name)} 부상</b>`), ...watch.map((x) => `${pName(x.uid, x.name)} <span>${esc(x.why[0])}</span>`)].slice(0, 3).join(' · '), btn: '선수 상태', href: '#/data' });
+  if (players) rows.push({ lv: '', k: '일지 검사', t: `오늘 <b>${todaySubmitted}명</b> 제출 <span>· ${Math.max(0, players - todaySubmitted)}명 아직</span>`, btn: '일지검사', href: '#/journal-check' });
+  if (idp && idp.waiting) rows.push({ lv: '', k: '성장 평가', t: `자기평가 <b>${idp.waiting}명</b> 확정 기다림 <span>· 제출 ${idp.sub}/${idp.total}</span>`, btn: '확정하기', href: '#/idp' });
+  if (gathered) rows.push({ lv: '', k: '모은 경기', t: `선수 일지에서 모은 경기 <b>${gathered}</b>`, btn: '확인하고 올리기', href: '#/records' });
+  if (waitingN) rows.push({ lv: 'warn', k: '입장 승인', t: `승인 기다리는 사람 <b>${waitingN}명</b>`, btn: '승인하기', href: '#/locker' });
+  const n = rows.filter((x) => x.lv || x.k !== '일지 검사').length;
+  box.innerHTML = `<section class="card now-card"><div class="card-head"><h3>지금 할 일 ${n ? `<b class="cd-badge">${n}</b>` : ''}</h3><small class="muted">급한 것부터 · 누르면 바로 그 화면으로</small></div>
+    ${rows.length ? `<ul class="now-list">${rows.map((x, i) => `<li class="${x.lv}"><span class="now-k">${x.k}</span><span class="now-t">${x.t}</span>${x.q ? `<button type="button" class="btn sm" data-now-q="${i}">${x.btn}</button>` : `<a class="btn sm ${x.lv === 'hot' ? '' : 'ghost'}" href="${x.href}">${x.btn}</a>`}</li>`).join('')}</ul>`
+      : '<p class="muted small">지금 할 일을 다 했어요.</p>'}</section>`;
+  box.querySelectorAll('[data-now-q]').forEach((b) => (b.onclick = () => {
+    const q = rows[+b.dataset.nowQ].q;
+    try { sessionStorage.setItem('ssaka.jc.open', JSON.stringify({ date: q.date, uid: q.uid })); } catch { /* */ }
+    go('/journal-check');
   }));
 }
 

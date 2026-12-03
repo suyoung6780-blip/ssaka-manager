@@ -117,12 +117,48 @@ const routes = [
   ['/support/guide', lazy(L.guide, 'guide')],
 ];
 
+// 지도자에게: 이 화면을 선수도 보는지 한 줄로 (코치진이 헷갈리지 않게) — all 선수도 봐요 · coach 코치만 · part 일부만
+const VIS = {
+  '/notice': ['all', '공지는 팀 선수 모두에게 보여요.'],
+  '/schedule': ['all', '일정은 선수에게도 보여요. 선수 홈 · 이번 주에도 나와요.'],
+  '/training': ['all', '오늘 훈련 안내는 선수에게 보여요 — 선수가 일지를 쓸 때 훈련을 고르는 목록에도 나와요.'],
+  '/meeting': ['all', '미팅 자료는 선수에게도 보여요.'],
+  '/gamemodel': ['all', '게임모델 · 세트피스는 선수에게도 보여요.'],
+  '/records': ['all', '경기 기록 · 전적은 선수에게도 보여요. 선수 일지에서 모은 경기 칸은 코치만 봐요.'],
+  '/goals': ['all', '목표는 선수에게도 보여요 — 선수는 자기 목표를 적고, 코치는 모두를 봐요.'],
+  '/locker': ['part', '선수 명단은 선수에게도 보여요. 승인 · 번호 · 역할 바꾸기는 코치만 할 수 있어요.'],
+  '/data': ['part', '선수는 자기 몸 기록만 봐요. 팀 전체 · 다른 선수 기록은 코치만 봐요.'],
+  '/idp': ['part', '선수는 자기 성장 카드만 봐요. 코치가 확정한 평가가 선수 카드에 반영돼요.'],
+  '/idp/:uid': ['part', '이 선수는 자기 카드만 봐요. 확정하면 선수 카드에 반영돼요.'],
+  '/analysis': ['part', '선수도 이 목록을 봐요 — 경기 영상(기록)은 선수도 열어 봐요. 내 컴퓨터 영상은 [선수에게 공유]를 해야 선수가 볼 수 있어요. 편집 · 저장은 코치만.'],
+  '/analysis/goals': ['all', '득점 · 실점 분석은 선수에게도 보여요.'],
+  '/analysis/:id': ['part', '경기 영상은 선수도 열어 봐요. 내 컴퓨터 영상은 [선수에게 공유]를 해야 선수가 볼 수 있어요. 편집 · 저장은 코치만.'],
+  '/analysis/:id/edit': ['coach', '편집 · 저장은 코치만 해요. 선수는 저장된 결과만 봐요.'],
+  '/tactics': ['coach', '전술보드는 코치만 봐요. [훈련 프로그램으로 저장] 후 훈련장에 넣으면 선수에게 보여요.'],
+  '/tactics/programs': ['coach', '훈련 프로그램은 코치만 봐요. 훈련장(오늘 훈련)에 넣은 것만 선수에게 보여요.'],
+  '/training/notes': ['coach', '코치만 봐요.'],
+  '/journal-check': ['coach', '일지검사는 코치만 봐요. 코치 코멘트 · 질문 답변은 그 선수에게 보여요.'],
+  '/journal-roll': ['coach', '코치만 봐요.'],
+  '/journal-check/:uid': ['coach', '코치만 봐요. 코치 코멘트 · 질문 답변은 그 선수에게 보여요.'],
+  '/settings': ['coach', '팀 설정은 팀 대표만 봐요.'],
+};
+const VIS_LB = { all: '선수도 봐요', part: '일부만 선수에게', coach: '코치만 봐요' };
+function visNote(view, pattern) {
+  const v = isCoach() && VIS[pattern];
+  if (!v || !view.isConnected) return;
+  view.querySelector(':scope > .vis-note')?.remove();
+  const n = document.createElement('p'); n.className = `vis-note vis-${v[0]}`;
+  n.innerHTML = `<b>${VIS_LB[v[0]]}</b><span>${v[1]}</span>`;
+  const head = view.querySelector(':scope > .page-head');
+  if (head) head.after(n); else view.prepend(n);
+}
+
 function match(path) {
   for (const [pattern, fn, guard] of routes) {
     const keys = [];
     const re = new RegExp('^' + pattern.replace(/:(\w+)/g, (_, k) => { keys.push(k); return '([^/]+)'; }) + '$');
     const m = path.match(re);
-    if (m) return { fn, guard, params: Object.fromEntries(keys.map((k, i) => [k, decodeURIComponent(m[i + 1])])) };
+    if (m) return { pattern, fn, guard, params: Object.fromEntries(keys.map((k, i) => [k, decodeURIComponent(m[i + 1])])) };
   }
   return null;
 }
@@ -256,6 +292,7 @@ async function route() {
   try {
     await r.fn(view, r.params);
     if (view.isConnected) attachHelp(view, path);
+    visNote(view, r.pattern); // 지도자: 선수도 보는 화면인지 한 줄
   } catch (e) {
     console.error(e);
     if (isQuota(e)) { quotaNotice(); view.innerHTML = `<div class="empty">${isAdmin() ? 'Firebase 무료 사용량이 다 차서 불러올 수 없어요 (맨 위 안내 참고).' : '지금 연결이 원활하지 않아요.<br><small>잠시 후 다시 시도해 주세요.</small>'}</div>`; }

@@ -1,4 +1,5 @@
-import { homeIdpCard } from '../proto/idpStatus.js'; // 시제품 3.0: 홈에 성장 평가 현황 (팀 기능 proto3일 때만)
+import { homeIdpCard, teamStatus } from '../proto/idpStatus.js';
+import * as GL from '../proto/goalLog.js'; // 시제품 3.0: 홈에 성장 평가 현황 (팀 기능 proto3일 때만)
 import { homePlayerHero } from '../proto/homeHero.js'; // 시제품 3.0: 선수 홈 맨 위 내 선수 카드
 import { FREE_MODE } from '../config.js';
 import { viewScene, viewSess } from '../gk3d.js';
@@ -19,7 +20,7 @@ function parentBand() {
   return '';
 }
 import { calcStats } from './team.js';
-import { coachDesk, answersCard, recentLogs, teamMembers, quickBar, deskSkeleton } from './homeCoach.js';
+import { coachDesk, answersCard, recentLogs, teamMembers, deskSkeleton, nowCard } from './homeCoach.js';
 import { sleepOf } from '../sleep.js';
 
 const DOW = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
@@ -203,6 +204,15 @@ function morningHead(stats = []) {
   </header>`;
 }
 
+// 첫 화면 A안: 큰 사진 대신 한 줄 머리 (날짜 · 팀 · 숫자 칸) — 선수는 인사 한 줄
+function compactHead(stats = []) {
+  const d = new Date();
+  return `<header class="hm-head"><div class="hm-title"><span class="eyebrow">HOME</span>
+      <h1>${d.getMonth() + 1}월 ${d.getDate()}일 (${DOW_KO[d.getDay()]})${state.team ? ` · ${esc(state.team.name)}` : ''}</h1>
+      ${role() === 'player' ? `<p class="hm-hello">${greeting()}</p>` : ''}</div>
+    ${stats.length ? `<div class="hm-stats">${stats.map(([label, value, href]) => `<a href="#${href}"><small>${label}</small><b>${value}</b></a>`).join('')}</div>` : ''}</header>`;
+}
+
 function startClock(el) {
   const t = setInterval(() => {
     const c = el.querySelector('[data-clock]');
@@ -299,6 +309,8 @@ function bindStart(el) {
   });
 }
 
+// 이번 주 한 줄(휴대폰): 오늘이 맨 앞에 보이게
+function scrollWeek(el) { const w = el.querySelector('.week-card .wk'); const d = w?.querySelector('.wk-day.today'); if (w && d && w.scrollWidth > w.clientWidth) w.scrollLeft = d.offsetLeft - w.offsetLeft - 4; }
 // 새 소식 (선수: 나에 대한 것 · 공지 · 일정 … / 지도자: 선수들이 올린 것 · 다른 지도자 글 …) — 안 본 것만, 보면 사라짐
 function mountFeed(el) {
   const box = el.querySelector('[data-feed]');
@@ -448,45 +460,54 @@ export async function render(el) {
         <small>${matchDay ? '오늘은 경기 날 · 몸 상태 → 경기 일지(골 · 도움 · 실점) → 제출' : '몸 상태 → 훈련 일지 → 제출 · 3분이면 돼요'}</small></div>
       <em>${lst === 'none' ? '오늘 기록 쓰기' : '이어서 쓰기'} →</em></a>`
     : `<a class="dcta-mini ${lst}" href="#/daily"><b>${lst === 'done' ? '오늘 기록 검사 완료' : '오늘 기록 제출함'}</b><span>${lst === 'done' ? (l.coachComment ? '코치님 한마디가 있어요' : '코치님이 확인했어요') : '코치님 검사를 기다리는 중'}</span><em>열기 →</em></a>`;
-  const head = `${morningHead(stats)}
+  const head = `${compactHead(stats)}
   ${!teamActive() ? `<div class="banner">팀 이용기간이 만료되었습니다. ${isOwner() ? '<a href="#/pay">연장 결제 →</a>' : '팀 관리자에게 문의하세요.'}</div>` : ''}
   ${planBanner()}
   ${coach ? startCard(t, { players: players.length, sched: schedAll.length, plans: wPlans.length, logs: (logs7 || []).length }) : ''}
   ${isOwner() ? '<div data-subnote></div>' : ''}
-  ${inTeam() ? '<div data-feed></div>' : ''}
-  ${waitingN ? `<a class="banner wait-banner" href="#/locker">입장 승인 대기 <b>${waitingN}명</b> — 락커룸에서 승인해 주세요 →</a>` : ''}`;
+  ${!coach && waitingN ? `<a class="banner wait-banner" href="#/locker">입장 승인 대기 <b>${waitingN}명</b> — 락커룸에서 승인해 주세요 →</a>` : ''}`;
+  const bottom = `<div class="home-grid two">${inTeam() ? '<div data-feed></div>' : '<div></div>'}${noticeCard}</div>
+  <details class="card todo-fold"><summary>내 할 일 메모</summary><div data-todo></div></details>`;
 
   if (coach) {
     // 코치: 빠른 실행 → 오늘 할 것 4칸 (오늘 훈련 · 준비물 / 선수 상태 · 일지 / 답 안 한 질문 / 다음 경기) → 이번 주 → 할 일 · 공지
+    // A안: 지금 할 일(급한 것부터 한 칸) → 오늘 · 다음 경기 → 이번 주 → 소식 · 공지 → 할 일 메모(접기)
     el.innerHTML = `${head}
-    ${quickBar()}
-    <div data-idp></div>
-    <div class="home-grid cd-grid" data-desk>${deskSkeleton()}</div>
+    <div data-now><section class="card now-card cd-skel"></section></div>
+    <div class="home-grid two cd-grid" data-desk>${deskSkeleton().split('</section>').slice(0, 2).join('</section>')}</section></div>
     ${weekCard}
-    <div class="home-grid two"><div data-todo></div>${noticeCard}</div>`;
-    startClock(el);
-    subNotice(el); mountFeed(el); bindStart(el);
+    ${bottom}`;
+    subNotice(el); mountFeed(el); bindStart(el); scrollWeek(el);
     todoPad(el.querySelector('[data-todo]'));
-    homeIdpCard(el.querySelector('[data-idp]'));
-    await coachDesk(el.querySelector('[data-desk]'), { sched: schedAll, matches: allMatches, plans, players, logs: logs7 || [], todaySubmitted: submitted.length });
+    // 모은 경기: 최근 7일 경기 일지 중 아직 기록실에 안 올린 것 (기록실에서 뺀 것은 빼고)
+    let gathered = 0;
+    try {
+      const skip = new Set(JSON.parse(localStorage.getItem(`ssaka-gl-skip:${t.id}`) || '[]'));
+      const mergedDays = new Set(JSON.parse(localStorage.getItem(`ssaka-gl-merge:${t.id}`) || '[]'));
+      gathered = GL.gather((logs7 || []).filter((x) => x.gm).map((x) => ({ ...x, match: x.gm })), allMatches.map((x, i) => ({ id: m.docs[i].id, ...x })), mergedDays).filter((g) => !skip.has(g.key + g.logIds.join(','))).length;
+    } catch { gathered = 0; }
+    const [desk, idp] = await Promise.all([
+      coachDesk(el.querySelector('[data-desk]'), { sched: schedAll, matches: allMatches, plans, players, logs: logs7 || [], todaySubmitted: submitted.length, compact: true }),
+      hasFeature('proto3') ? teamStatus().catch(() => null) : null,
+    ]);
+    nowCard(el.querySelector('[data-now]'), { desk, players: players.length, todaySubmitted: submitted.length, waitingN, idp, gathered });
     return;
   }
   // 선수: 오늘 · 내 오늘 기록 · 코치님 답변 → 이번 주 → 할 일 · 공지
   const hero = isSquad() && hasFeature('proto3'); // 선수 카드 (시제품)
+  // A안: 오늘 기록 쓰기(크게) → 코치님 피드백 → 오늘 · 성장 평가 → 바로가기 → 이번 주 → 소식 · 공지 → 할 일 메모(접기)
+  void myCard; void hero;
   el.innerHTML = `${head}
   ${isSquad() ? dailyCta : ''}
   ${parentBand()}
-  ${hero ? '<div data-phero></div>' : ''}
-  <div data-idp></div>
-  <div class="home-grid two">${todayCard}${myCard}</div>
   <div data-answers></div>
+  <div class="home-grid two">${todayCard}<div data-idp></div></div>
+  ${isSquad() ? `<nav class="hm-links" aria-label="바로 가기">${hasFeature('proto3') ? '<a href="#/idp">내 성장 카드</a>' : ''}<a href="#/journal">내 일지</a><a href="#/goals">내 목표</a></nav>` : ''}
   ${weekCard}
-  <div class="home-grid two"><div data-todo></div>${noticeCard}</div>`;
-  startClock(el);
-  mountFeed(el);
+  ${bottom}`;
+  mountFeed(el); scrollWeek(el);
   todoPad(el.querySelector('[data-todo]'));
   homeIdpCard(el.querySelector('[data-idp]'));
-  if (hero) homePlayerHero(el.querySelector('[data-phero]'));
   el.querySelector('[data-plink]')?.addEventListener('click', () => import('./onboard.js').then((m) => m.parentCodeModal()));
   if (isSquad()) await answersCard(el.querySelector('[data-answers]'));
 }
