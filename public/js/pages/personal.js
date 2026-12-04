@@ -212,6 +212,7 @@ const fmtDay = (d) => { const x = new Date(`${d}T00:00`); return `${x.getMonth()
 
 export async function daily(el, _p, date0) {
   let date = date0;
+  el._jFlush?.(); el._jFlush = null; // 날짜를 바꾸거나 다시 그리기 전에: 앞 일지에 아직 안 보낸 자동 저장을 마저
   try { const d = sessionStorage.getItem('ssaka.daily.date'); sessionStorage.removeItem('ssaka.daily.date'); if (d && !date) date = d; } catch { /* */ }
   date ||= todayStr();
   await refreshFeatures();
@@ -399,7 +400,7 @@ export async function daily(el, _p, date0) {
     </section>
     ${parentLinked() ? `<label class="mini-switch pl-send" data-ez="send"><input type="checkbox" name="toParent" ${l.toParent === false ? '' : 'checked'}> 개인 계정에도 기록 올리기 <small class="muted">(${esc(parentLinked().owner)} · 숫자 기록만)</small></label>` : ''}
     ${parentLinked() || privJ ? `<label class="mini-switch pl-send" data-ez="send"><input type="checkbox" name="shareText" ${l.shared ? 'checked' : ''}> 이 일지 글도 보호자님께 보여주기 <small class="muted">(꺼 두면 글은 나만 봐요)</small></label>` : ''}
-    <div class="row end daily-save" data-sec="submit" data-ez="send"><span class="dsave-st" data-save-st></span><button class="btn ghost" data-save>임시 저장</button><button class="btn" data-submit>${l.submitted ? '다시 제출' : '제출하기'}</button></div>
+    <div class="row end daily-save" data-sec="submit" data-ez="send"><span class="dsave-st" data-save-st></span><small class="auto-st" data-auto-st></small><button class="btn ghost" data-save>임시 저장</button><button class="btn" data-submit>${l.submitted ? '다시 제출' : '제출하기'}</button></div>
   </form>`;
 
   const form = el.querySelector('form');
@@ -614,9 +615,8 @@ export async function daily(el, _p, date0) {
       form.dispatchEvent(new Event('input', { bubbles: true }));
     },
   });
-  form.onsubmit = async (e) => {
-    e.preventDefault();
-    const submit = !!e.submitter?.hasAttribute('data-submit');
+  // 저장할 내용 모으기 (제출이면 꼭 필요한 것 확인 — 빠졌으면 알려 주고 null)
+  const collect = (submit) => {
     const d = formData(form);
     const restDay = d.restOn === '1'; delete d.restOn; // 부상 · 휴식으로 쉰 날
     if (restDay) d.kind = 'train';
@@ -662,7 +662,7 @@ export async function daily(el, _p, date0) {
           : match.played && match.mins.some((v) => v > hf) ? ['.mj-min', `한 번 시간(${hf}분)보다 길게 적었어요. 다시 확인해 주세요.`]
             : match.played && !match.minutes ? ['.mj-min', '모두 0분이면 [안 뛰었어요]를 골라 주세요.']
               : match.played === false && !(match.felt || '').trim() ? ['[name=m_felt]', '경기를 보며 느낀 점을 적어 주세요.'] : null;
-      if (bad) { el.querySelector(bad[0])?.scrollIntoView({ behavior: 'smooth', block: 'center' }); toast(bad[1]); return; }
+      if (bad) { el.querySelector(bad[0])?.scrollIntoView({ behavior: 'smooth', block: 'center' }); toast(bad[1]); return null; }
     }
     // 제출할 때: 쓴 장면마다 작전판 그림은 필수
     if (submit && d.kind === 'match') {
@@ -671,7 +671,7 @@ export async function daily(el, _p, date0) {
         const w = scenes.filter((x) => x.wrap.isConnected).find((x) => x.key === match.scenes[i].key)?.wrap;
         w?.scrollIntoView({ behavior: 'smooth', block: 'center' });
         toast(`${w?.querySelector('.bno')?.textContent || i + 1}번 장면을 작전판에 그려 주세요. (그림은 필수예요 — 임시 저장은 그림 없이도 돼요)`);
-        return;
+        return null;
       }
     }
     // 제출할 때: 쓴 훈련마다 작전판 그림은 필수
@@ -681,7 +681,7 @@ export async function daily(el, _p, date0) {
         const card = el.querySelector(`[data-skey="${noPad[0]}"]`);
         card?.scrollIntoView({ behavior: 'smooth', block: 'center' });
         toast(`${card?.querySelector('.bno')?.textContent || ''}번 훈련을 작전판에 그려 주세요. (그림은 필수예요 — 임시 저장은 그림 없이도 돼요)`);
-        return;
+        return null;
       }
     }
     const PL = parentLinked(); const toParent = !!PL && d.toParent === 'on'; const shareText = d.shareText === 'on'; delete d.toParent; delete d.shareText;
@@ -708,18 +708,62 @@ export async function daily(el, _p, date0) {
       const why = REST[d.rest] || REST.rest; const note = (d.restNote || '').trim();
       Object.assign(data, { rest: d.rest || 'rest', restNote: note, absent: true, absentReason: [why, note].filter(Boolean).join(' · '), trainMin: 0, rpe: null, sessions: null, match: null, hurt: '', hurtWhen: '' });
     } else Object.assign(data, { rest: null, restNote: null });
+    return { data, PL, toParent, shareText };
+  };
+  // 한 번에 저장 (예전엔 두 번 따로 보내서 휴대폰에서 느렸음). 세션은 통째로 바꿈 (merge 는 지운 세션을 남겨 둠)
+  const writeLog = async (data) => {
+    const ref = jdoc(date);
+    const b = writeBatch(db);
+    b.set(ref, data, { merge: true });
+    if (data.sessions) b.update(ref, { sessions: data.sessions });
+    await b.commit();
+  };
+  // 자동 저장: 쓰다가 5초 멈추면 조용히 저장 (화면은 그대로) · 다른 메뉴 · 다른 날짜로 가거나 앱을 내려도 저장
+  // 이미 제출한 일지는 자동으로 바꾸지 않음 (고치면 [다시 제출])
+  let autoT = 0; let dirty = false; let autoBusy = false;
+  const autoMark = (t) => el.querySelectorAll('[data-auto-st]').forEach((x) => { x.textContent = t; });
+  const autoSave = async () => {
+    clearTimeout(autoT);
+    if (!dirty || l.submitted) return;
+    if (autoBusy) { autoT = setTimeout(autoSave, 1500); return; }
+    let r = null;
+    try { r = collect(false); } catch { r = null; }
+    if (!r) return;
+    dirty = false; autoBusy = true; autoMark('저장 중');
+    try {
+      await writeLog(r.data);
+      const n = new Date(); autoMark(`자동 저장 ${String(n.getHours()).padStart(2, '0')}:${String(n.getMinutes()).padStart(2, '0')}`);
+    } catch { dirty = true; autoMark('저장 못 함 · 다시 시도'); autoT = setTimeout(autoSave, 15000); } finally { autoBusy = false; }
+  };
+  let touched = false; // 화면을 열기만 하고 아무것도 안 했으면 저장하지 않음 (손으로 누르거나 적었을 때부터)
+  el.addEventListener('pointerdown', () => { touched = true; }, { capture: true, signal: (el._jTouch?.abort(), el._jTouch = new AbortController()).signal });
+  form.addEventListener('keydown', () => { touched = true; }, true);
+  const poke = () => {
+    if (l.submitted || !touched) return;
+    dirty = true; clearTimeout(autoT); autoT = setTimeout(autoSave, 5000);
+  };
+  form.addEventListener('input', poke); form.addEventListener('change', poke);
+  form.addEventListener('pointerup', (e) => { if (e.target.closest('.pad, [data-spadbox], [data-scene-pad], canvas')) poke(); }); // 그림 그리기
+  el._jFlush = () => { if (dirty) autoSave(); };
+  el._jAbort?.abort(); el._jAbort = new AbortController();
+  const flushOut = () => { if (document.visibilityState === 'hidden') el._jFlush?.(); };
+  document.addEventListener('visibilitychange', flushOut, { signal: el._jAbort.signal });
+  window.addEventListener('pagehide', () => el._jFlush?.(), { signal: el._jAbort.signal });
+  state.cleanup.push(() => { el._jFlush?.(); el._jFlush = null; el._jAbort?.abort(); });
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    const submit = !!e.submitter?.hasAttribute('data-submit');
+    clearTimeout(autoT);
+    const r = collect(submit); if (!r) return;
+    dirty = false;
+    const { data, PL, toParent, shareText } = r;
     // 저장하는 동안: 두 번 누르지 않게 버튼을 막고 '저장 중' 표시 (휴대폰 인터넷이 느릴 때 멈춘 것처럼 보이지 않게)
     const btns = [...form.querySelectorAll('.daily-save .btn')];
     const label = e.submitter?.textContent;
     btns.forEach((b) => { b.disabled = true; });
     if (e.submitter) e.submitter.textContent = submit ? '제출하는 중…' : '저장하는 중…';
     try {
-      // 한 번에 저장 (예전엔 두 번 따로 보내서 휴대폰에서 느렸음). 세션은 통째로 바꿈 (merge 는 지운 세션을 남겨 둠)
-      const ref = jdoc(date);
-      const b = writeBatch(db);
-      b.set(ref, data, { merge: true });
-      if (data.sessions) b.update(ref, { sessions: data.sessions });
-      await b.commit();
+      await writeLog(data);
       if (privJ) await pushToSpace(tid, data, shareText); // 개인 계정: 보호자가 보는 칸엔 숫자 기록 (+ 보여주기 켠 글)
       // 듀얼: 보호자 공간에도 같은 일지 (끄면 보낸 것도 지움) — 실패해도 팀 일지는 이미 저장됨
       let sent = false;

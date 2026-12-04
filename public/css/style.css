@@ -5910,3 +5910,9 @@ html:has(.studio.st-full) .modal-wrap, html:has(.studio.st-phone) .modal-wrap, h
 .dr-rest-t td.hot { color: #ff5a4f; font-weight: 800; }
 .dr-rest-last { color: var(--sub); font-size: 13px; }
 @media (max-width: 700px) { .dr-rest-t { min-width: 600px; } .dr-rest-t td:first-child, .dr-rest-t td:nth-child(2) { white-space: nowrap; } }
+/* 일지 자동 저장 표시 (작게 · 비면 숨김) */
+.auto-st { font-size: 11.5px; color: var(--sub); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.auto-st:empty { display: none; }
+.daily-save .auto-st { align-self: center; margin-right: 4px; }
+.ez-row .auto-st { flex: none; margin-left: auto; }
+.ez-row .auto-st + .ez-full { margin-left: 8px; }

@@ -20,7 +20,10 @@ const Speech = typeof window !== 'undefined' ? window.SpeechRecognition || windo
 
 export function mountEasy(el, form, o) {
   el.classList.remove('ez'); // 다시 그릴 때 이전 표시가 남지 않게
+  // 저장 · 날짜 바꾸기로 다시 그릴 때 앞 화면의 버튼 처리기를 뗌 (남아 있으면 [전체 보기]를 눌러도 위 칸이 안 없어지고 아무것도 안 눌렸음)
+  el._ezAbort?.abort(); el._ezAbort = null;
   if (!window.matchMedia?.(PHONE).matches) return;
+  const ac = new AbortController(); el._ezAbort = ac;
   const kindNow = () => form.querySelector('[name=kind]:checked')?.value || 'train';
   const fire = () => form.dispatchEvent(new Event('input', { bubbles: true }));
 
@@ -192,7 +195,7 @@ export function mountEasy(el, form, o) {
     // 확인 장: 꼭 필요한 것 중 빠진 곳만 (컨디션 · 잠 · 뛰었는지 · 뛴 시간 · 훈련 이름 · 그림) — 목록이 길어 끌어내리지 않게
     const miss = st.id === 'send' ? steps.slice(0, -1).map((s, n) => ({ s, n })).filter(({ s }) => (['cond', 'sleep', 'mplay', 'mmin', 'rest'].includes(s.id) || ['what', 'pad'].includes(s.part)) && !filled(s)) : [];
     const sendList = st.id === 'send' ? `<p class="ez-done">${steps.length - 1 - miss.length} / ${steps.length - 1}장 썼어요${miss.length ? ` · 빈 곳 ${miss.length}` : ' · 빠진 곳 없어요'}</p>${miss.length ? `<div class="ez-sum">${miss.slice(0, 4).map(({ s, n }) => `<button type="button" data-ez-go="${n}"><span>${esc(s.q)}</span><em>쓰러 가기</em></button>`).join('')}${miss.length > 4 ? `<small class="ez-more">그 밖에 ${miss.length - 4}곳</small>` : ''}</div>` : ''}${idpNudge ? `<a class="ez-idp" href="#/idp">${esc(idpNudge)}</a>` : ''}<button type="button" class="ez-link" data-ez-go="0">처음부터 다시 보기</button>` : '';
-    top.innerHTML = `<div class="ez-row"><span class="ez-date">${st.id === 'kind' && !kindPicked ? '오늘' : restOn ? '부상 · 휴식' : kindNow() === 'match' ? '경기' : '훈련'} 일지 · ${esc(o.dateLabel)}</span><span class="ez-count">${st.id === 'kind' && !kindPicked ? '' : `${i + 1} / ${steps.length}`}</span><button type="button" class="ez-full" data-ez-off>전체 보기</button></div>
+    top.innerHTML = `<div class="ez-row"><span class="ez-date">${st.id === 'kind' && !kindPicked ? '오늘' : restOn ? '부상 · 휴식' : kindNow() === 'match' ? '경기' : '훈련'} 일지 · ${esc(o.dateLabel)}</span><span class="ez-count">${st.id === 'kind' && !kindPicked ? '' : `${i + 1} / ${steps.length}`}</span><small class="auto-st" data-auto-st>${esc(el.querySelector('.daily-save [data-auto-st]')?.textContent || '')}</small><button type="button" class="ez-full" data-ez-off>전체 보기</button></div>
       <div class="ez-bar"><i style="width:${Math.round(((i + 1) / steps.length) * 100)}%"></i></div>
       <h2 class="ez-q">${esc(st.q)}</h2>${st.sub ? `<p class="ez-sub">${esc(st.sub)}</p>` : ''}
       ${st.id === 'kind' ? `<div class="ez-kinds">${[['train', '훈련', '훈련 일지 쓰기', o.trainDay], ['match', '경기', '경기 일지 쓰기', o.matchDay], ['rest', '부상 · 휴식', '쉰 이유만 짧게', false]].map(([k, t, s, on]) => `<button type="button" class="ez-kindb ${k === 'rest' ? 'wide' : ''} ${kindPicked && (restOn ? k === 'rest' : k !== 'rest' && kindNow() === k) ? 'on' : ''}" data-ez-pick="${k}"><b>${t}</b><small>${s}</small>${on ? '<em>오늘 일정</em>' : ''}</button>`).join('')}</div>${o.kindHint ? `<p class="ez-sub ez-khint">${esc(o.kindHint)}</p>` : ''}` : ''}${
@@ -231,6 +234,7 @@ export function mountEasy(el, form, o) {
     el.classList.remove('ez'); top.remove(); nav.remove();
     form.querySelectorAll('.ez-cur, .ez-card').forEach((x) => x.classList.remove('ez-cur', 'ez-card'));
     drawSwitch();
+    window.scrollTo({ top: 0 }); // 전체 일지 첫 화면부터 ([쉬운 쓰기로] 버튼이 바로 보이게)
   };
 
   el.addEventListener('click', (e) => {
@@ -257,7 +261,7 @@ export function mountEasy(el, form, o) {
       if (r) { r.checked = true; r.dispatchEvent(new Event('change', { bubbles: true })); }
       show(0);
     }
-  });
+  }, { signal: ac.signal });
   // 다쳤다고 고르면 자각도 장이 빠지고, 안 뛰었다고 고르면 뛴 시간 · 골 · 평점 장이 빠짐 → 목록 새로
   form.querySelectorAll('[name=hurt], [name=m_played], [name=injury]').forEach((r) => r.addEventListener('change', () => { if (el.classList.contains('ez')) { const id = steps[i]?.id; steps = build(); setTimeout(() => show(Math.max(0, build().findIndex((s) => s.id === id))), 0); } }));
 
@@ -279,6 +283,6 @@ export function mountEasy(el, form, o) {
   }, true);
 
   // 다른 메뉴로 가면 쉬운 쓰기 표시를 뗌 (#view 는 페이지마다 같은 틀이라, 남아 있으면 다른 화면의 제목 · 칸 모양이 깨졌음)
-  state.cleanup.push(() => { el.classList.remove('ez'); top.remove(); nav.remove(); sw.remove(); });
+  state.cleanup.push(() => { ac.abort(); el.classList.remove('ez'); top.remove(); nav.remove(); sw.remove(); });
   if (ls.get(OFF)) drawSwitch(); else start();
 }
