@@ -36,7 +36,7 @@ export function viewSess(box, s) {
 }
 export const sceneTag = (sc) => (sc?.kind === 'gk3d' ? '<span class="gk3d-tag">3D (GK)</span>' : '');
 
-const VER = '20261203b';
+const VER = '20261211a';
 const THREE_URL = 'https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js';
 let loading = null;
 const script = (src) => new Promise((ok, no) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => no(new Error('3D 엔진을 불러오지 못했어요')); document.head.appendChild(s); });
@@ -105,7 +105,7 @@ export function mountGK3D(box, initial = null, { editable = true, onChange = nul
   initial = parse(initial);
   const root = box.firstElementChild, $k = (k) => root.querySelector(`[data-k="${k}"]`);
   let pad = null, T3 = null, active = false;
-  const api = root._gk3d = { getData: () => (pad ? pad.getState() : initial), isEmpty: () => (pad ? pad.isEmpty() : !initial || !(initial.items || []).length), refresh: () => pad?.refresh(), snapshot: () => pad?.snapshot(), ready: null };
+  const api = root._gk3d = { getData: () => (pad ? pad.getState() : initial), isEmpty: () => (pad ? pad.isEmpty() : !initial || !(initial.items || []).length), refresh: () => pad?.refresh(), snapshot: () => pad?.snapshot(), load: (d) => pad?.load(d), play: () => pad?.play(), ready: null };
 
   const syncUndo = () => { if (!pad) return; $k('undo').disabled = !pad.canUndo; $k('redo').disabled = !pad.canRedo; };
   const renderSegs = () => {
@@ -128,6 +128,7 @@ export function mountGK3D(box, initial = null, { editable = true, onChange = nul
       onPlayChange: (on) => { $k('play').textContent = on ? '■ 정지' : '▶ 재생'; $k('play').classList.toggle('is-active', on); },
       onChange: () => { syncUndo(); api.keep?.(); onChange?.(); },
     });
+    if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) root._gk3dPad = pad; // 시험용 (내 컴퓨터에서만)
     if (initial) { try { pad.load(initial); } catch { /* 예전 모양이면 빈 판 */ } }
     renderSegs();
     // 3D 선수를 다 불러오기 전엔 가려 둠 (먼저 그려지는 2D 그림이 잠깐 보이지 않게) — 늦으면 15초 뒤 그냥 보여 줌

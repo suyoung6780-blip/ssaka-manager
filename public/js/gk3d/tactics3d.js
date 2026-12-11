@@ -1576,7 +1576,11 @@
   // 싸카매니저: 번호 색 8가지 · 밝은 색 위에는 숫자를 검게 (잘 보이게)
   const NUM_COLORS = ["#e5383b", "#ffd23f", "#39e75f", "#2f6fdc", "#ff8c1a", "#a855f7", "#ffffff", "#111111"];
   const numInk = (c) => (["#ffd23f", "#39e75f", "#ffffff", "#ff8c1a"].includes(c) ? "#0b0b0b" : "#fff");
-  const ZONE_COLORS = ["#ffd23f", "#e5383b", "#ffffff", "#2f6fdc"];
+  const ZONE_COLORS = ["#ffd23f", "#e5383b", "#ffffff", "#2f6fdc", "#39e75f", "#ff8c1a", "#a855f7", "#111111"]; // 싸카매니저: 4가지 → 8가지
+  // 싸카매니저: 텍스트 모양 · 색 (말풍선만 있던 것 → 5가지 모양 · 8가지 색)
+  const TEXT_STYLES = { bubble: "말풍선", think: "생각", box: "상자", tag: "이름표", plain: "글자만" };
+  const TEXT_ICON = { bubble: "말", think: "◌", box: "▭", tag: "▍", plain: "A" };
+  const TEXT_COLORS = ["#ffffff", "#ffd23f", "#e5383b", "#2f6fdc", "#39e75f", "#ff8c1a", "#a855f7", "#111111"];
   const LINE_Y = 0.03;
   const UP = V3(0, 1, 0);
   const lineDashed = (l) => (l.dashed != null ? l.dashed : (LINE_TYPES[l.type] || LINE_TYPES.pass).dashed);
@@ -1738,18 +1742,34 @@
         if (picked) { g.beginPath(); g.arc(px, py, r + u * 4, 0, Math.PI * 2); g.lineWidth = u * 1.4; g.setLineDash([u * 4, u * 3]); g.strokeStyle = "#fff"; g.stroke(); g.setLineDash([]); }
       } else {
         const fs = u * ({ s: 11, m: 14, l: 19 }[m.size || "m"]);
-        g.font = `700 ${fs}px "Pretendard Variable", Pretendard, sans-serif`;
+        const st = TEXT_STYLES[m.style] ? m.style : "bubble";
+        const col = isHex(m.color) ? m.color : (st === "plain" || st === "bubble" || st === "think" ? "#ffffff" : "#ffd23f");
+        const ink = st === "plain" ? col : numInk(col);
+        g.font = `${st === "tag" || st === "plain" ? 800 : 700} ${fs}px "Pretendard Variable", Pretendard, sans-serif`;
         const lines = String(m.label || " ").split("\n");
         const tw = Math.max(...lines.map((t) => g.measureText(t).width), fs);
-        const pad = fs * 0.5, lh = fs * 1.3, bw = tw + pad * 2, bh = lines.length * lh + pad;
-        const bx = px - bw / 2, by = py - bh - u * 6;
-        g.save();
-        g.shadowColor = "rgba(0,0,0,.35)"; g.shadowBlur = u * 4;
-        roundRect(g, bx, by, bw, bh, fs * 0.35); g.fillStyle = "rgba(255,255,255,.95)"; g.fill();
-        g.restore();
-        g.beginPath(); g.moveTo(px - u * 5, by + bh); g.lineTo(px + u * 5, by + bh); g.lineTo(px, py); g.closePath(); g.fillStyle = "rgba(255,255,255,.95)"; g.fill();
-        g.fillStyle = "#0b0b0b"; g.textAlign = "center"; g.textBaseline = "middle";
-        lines.forEach((t, k) => g.fillText(t, px, by + pad / 2 + lh * (k + 0.5)));
+        const tagBar = st === "tag" ? fs * 0.35 : 0; // 이름표: 왼쪽 굵은 띠
+        const pad = fs * 0.5, lh = fs * 1.3, bw = tw + pad * 2 + tagBar, bh = lines.length * lh + pad;
+        const lift = st === "bubble" ? u * 6 : st === "think" ? u * 14 : u * 4;
+        const bx = px - bw / 2, by = py - bh - lift;
+        const bg = st === "bubble" || st === "think" ? (col === "#ffffff" ? "rgba(255,255,255,.95)" : col) : col;
+        if (st === "plain") {
+          // 글자만: 바탕 없이 검은 테두리 글자 (경기장 위에서도 잘 보이게)
+          g.textAlign = "center"; g.textBaseline = "middle";
+          g.lineJoin = "round"; g.lineWidth = fs * 0.28; g.strokeStyle = col === "#111111" ? "rgba(255,255,255,.9)" : "rgba(0,0,0,.85)";
+          lines.forEach((t, k) => { const y = by + pad / 2 + lh * (k + 0.5); g.strokeText(t, px, y); g.fillStyle = ink; g.fillText(t, px, y); });
+        } else {
+          g.save();
+          g.shadowColor = "rgba(0,0,0,.35)"; g.shadowBlur = u * 4;
+          roundRect(g, bx, by, bw, bh, st === "think" ? bh / 2 : st === "box" ? fs * 0.12 : fs * 0.35); g.fillStyle = bg; g.fill();
+          g.restore();
+          if (st === "bubble") { g.beginPath(); g.moveTo(px - u * 5, by + bh); g.lineTo(px + u * 5, by + bh); g.lineTo(px, py); g.closePath(); g.fillStyle = bg; g.fill(); }
+          if (st === "think") [[0.55, 3.2], [0.85, 2]].forEach(([f, r]) => { g.beginPath(); g.arc(px, by + bh + (lift * f), u * r, 0, Math.PI * 2); g.fillStyle = bg; g.fill(); });
+          if (st === "box") { g.lineWidth = u * 1.2; g.strokeStyle = col === "#111111" ? "rgba(255,255,255,.7)" : "rgba(0,0,0,.35)"; roundRect(g, bx, by, bw, bh, fs * 0.12); g.stroke(); }
+          if (st === "tag") { g.fillStyle = col === "#111111" ? "#ffd23f" : "#0b0b0b"; roundRect(g, bx, by, tagBar, bh, 0); g.fill(); }
+          g.fillStyle = ink; g.textAlign = "center"; g.textBaseline = "middle";
+          lines.forEach((t, k) => g.fillText(t, px + tagBar / 2, by + pad / 2 + lh * (k + 0.5)));
+        }
         if (picked) { roundRect(g, bx - u * 3, by - u * 3, bw + u * 6, bh + u * 6, fs * 0.45); g.lineWidth = u * 1.4; g.setLineDash([u * 4, u * 3]); g.strokeStyle = "#fff"; g.stroke(); g.setLineDash([]); }
         TEXT_BOX.set(m, [bx, by, bw, bh]); // 클릭 판정용 (저장 안 함)
       }
@@ -1979,7 +1999,31 @@
       zones: Array.isArray(s.zones) ? s.zones.map((z) => z.a ? { ...z, a: z.a.slice(), b: z.b.slice() }
         : { shape: "rect", a: z.pts[0].slice(), b: z.pts[2].slice(), color: z.color, hatch: z.style !== "fill", fill: z.style === "fill" }) : [],
       kits: cleanKits(s.kits),
+      stepDur: cleanStepDur(s.stepDur),
+      scenes: cleanScenes(s.scenes),
+      sceneDur: Array.isArray(s.sceneDur) ? s.sceneDur.map((v) => (typeof v === "number" && v >= 0.2 && v <= 8 ? Math.round(v * 10) / 10 : null)) : [],
     };
+  }
+  // 싸카매니저: 장면 (일반 작전판처럼) — scenes[j] = { 아이템id: { x, z, rot, pose, mirror, h } } 장면 j+2 에서 바뀐 것만
+  const SPROPS = ["x", "z", "rot", "pose", "mirror", "h"];
+  function cleanScenes(a) {
+    if (!Array.isArray(a)) return [];
+    return a.slice(0, 40).map((m) => {
+      const o = {};
+      if (m && typeof m === "object") Object.entries(m).forEach(([id, p]) => {
+        if (!p || typeof p !== "object") return;
+        const q = {};
+        SPROPS.forEach((k) => { if (p[k] !== undefined && (typeof p[k] === "number" || typeof p[k] === "string" || typeof p[k] === "boolean")) q[k] = p[k]; });
+        if (Object.keys(q).length) o[id] = q;
+      });
+      return o;
+    });
+  }
+  // 싸카매니저: 장면마다 길이(초) — 비어 있으면 자동 (공 · 선수 · 다이빙 속도로 계산)
+  function cleanStepDur(d) {
+    const o = {};
+    if (d && typeof d === "object") Object.entries(d).forEach(([k, v]) => { if (/^\d{1,3}$/.test(k) && typeof v === "number" && v >= 0.2 && v <= 8) o[k] = Math.round(v * 10) / 10; });
+    return o;
   }
 
   /* =========================================================
@@ -2036,6 +2080,7 @@
     let camera = makeCamera(state.angle);
     let tab = "gk", mode = "select", lineType = "pass";
     let zoneShape = "rect", zoneHatch = true, zoneFill = false, zoneColor = "#ffd23f";
+    let textStyle = "bubble", textColor = ""; // 새 텍스트 모양 · 색 (마지막에 고른 것)
     const rigs = new Map();
     const rigOf = (it) => { let r = rigs.get(it.id); if (!r) { r = makeRig(); rigs.set(it.id, r); } return poseRig(r, it); };
     let sel = null;           // { t: "item", it } | { t: "line" | "mark" | "zone", i }
@@ -2049,9 +2094,55 @@
     let rec = null;           // 영상 저장 중 { g, mr, done }
 
     /* ----- 기록 ----- */
-    const snap = () => JSON.stringify(state);
+    /* ----- 장면: 지금 고치는 장면 sc (0 = 장면 1 · 기본 판). sc > 0 이면 baseItems 가 기본 판, state.items 는 그 장면 모습 ----- */
+    let sc = 0, baseItems = null;
+    const pickP = (it) => { const o = {}; SPROPS.forEach((k) => { if (it[k] !== undefined) o[k] = it[k]; }); return o; };
+    function resolveAt(k, base) {
+      const m = new Map(base.map((it) => [it.id, pickP(it)]));
+      for (let j = 0; j < k && j < state.scenes.length; j++) Object.entries(state.scenes[j] || {}).forEach(([id, p]) => { if (m.has(id)) Object.assign(m.get(id), p); });
+      return m;
+    }
+    // 지금 장면에서 옮긴 것을 장면 기록에 넣음 (장면 1이면 그대로 기본 판)
+    function flushScene() {
+      if (sc === 0 || !baseItems) return;
+      const ids = new Set(state.items.map((i) => i.id));
+      baseItems = baseItems.filter((b) => ids.has(b.id)); // 지운 것은 모든 장면에서
+      state.scenes.forEach((m) => Object.keys(m).forEach((id) => { if (!ids.has(id)) delete m[id]; }));
+      const prev = resolveAt(sc - 1, baseItems);
+      const ch = {};
+      const order = [];
+      state.items.forEach((it) => {
+        let b = baseItems.find((x) => x.id === it.id);
+        if (!b) { b = JSON.parse(JSON.stringify(it)); baseItems.push(b); } // 이 장면에서 새로 놓은 것 → 장면 1부터 이 자리에
+        order.push(b);
+        // 위치 · 자세 말고(번호 · 색 · 투명도 등)는 모든 장면에 같이
+        Object.keys(it).forEach((k) => { if (!SPROPS.includes(k) && k[0] !== "_") b[k] = it[k]; });
+        Object.keys(b).forEach((k) => { if (!SPROPS.includes(k) && !(k in it)) delete b[k]; });
+        const p = prev.get(it.id) || pickP(b), d = {};
+        SPROPS.forEach((k) => { if (it[k] !== undefined && it[k] !== p[k]) d[k] = it[k]; });
+        if (Object.keys(d).length) ch[it.id] = d;
+      });
+      baseItems = order; // 앞 · 뒤 순서도 같이
+      state.scenes[sc - 1] = ch;
+    }
+    function goScene(k, keepSel) {
+      flushScene();
+      const base = sc === 0 ? state.items : baseItems;
+      k = Math.max(0, Math.min(state.scenes.length, k | 0));
+      if (k === 0) { state.items = base; baseItems = null; }
+      else {
+        baseItems = base;
+        const r = resolveAt(k, base);
+        state.items = base.map((b) => ({ ...JSON.parse(JSON.stringify(b)), ...r.get(b.id) }));
+      }
+      sc = k;
+      if (!keepSel) select(null);
+      rebuildAll(); renderSteps(true);
+    }
+    const exportState = () => { flushScene(); return { ...state, items: sc === 0 ? state.items : baseItems }; };
+    const snap = () => JSON.stringify({ ...exportState(), _sc: sc });
     const pushUndo = (s = snap()) => { undoS.push(s); if (undoS.length > 80) undoS.shift(); redoS = []; onChange && onChange(); };
-    const dirty = () => { needs = true; overNeeds = true; };
+    const dirty = () => { needs = true; overNeeds = true; if (typeof renderSteps === "function") queueMicrotask(() => renderSteps()); };
 
     /* ----- 렌더 ----- */
     const proj = (v) => { const p = v.clone().project(camera); return [(p.x + 1) / 2 * W, (1 - p.y) / 2 * H]; };
@@ -2250,7 +2341,7 @@
       }
       if (mode === "text") {
         pushUndo();
-        state.marks.push({ kind: "text", label: "텍스트", size: "m", x: g[0], z: g[1] });
+        state.marks.push({ kind: "text", label: "텍스트", size: "m", x: g[0], z: g[1], ...(textStyle !== "bubble" ? { style: textStyle } : {}), ...(textColor ? { color: textColor } : {}) });
         select({ t: "mark", i: state.marks.length - 1 });
         setMode("select");
         down = null;
@@ -2464,6 +2555,8 @@
         } else {
           html += `<input data-f="label" value="${esc(m.label)}" maxlength="60" aria-label="텍스트 내용" />`;
           html += ["s", "m", "l"].map((v, k) => B("size", ["가", "가", "가"][k], ["작게", "보통", "크게"][k], `data-v="${v}" class="sz sz-${v} ${m.size === v ? "on" : ""}"`)).join("");
+          html += `<span class="ftb-br"></span>` + Object.entries(TEXT_STYLES).map(([k, n]) => B("tstyle", n, `${n} 모양`, `data-v="${k}" class="tg ${(m.style || "bubble") === k ? "on" : ""}"`)).join("");
+          html += TEXT_COLORS.map((c) => `<button type="button" class="sw ${(m.color || "") === c ? "on" : ""}" data-a="tcolor" data-v="${c}" style="--c:${c}" title="색"></button>`).join("");
         }
       } else if (sel.t === "zone") {
         const z = state.zones[sel.i];
@@ -2552,6 +2645,8 @@
         else if (a === "numDown") m.n = Math.max(1, m.n - 1);
         else if (a === "numColor") m.color = v;
         else if (a === "size") m.size = v;
+        else if (a === "tstyle") { m.style = v; textStyle = v; }
+        else if (a === "tcolor") { m.color = v; textColor = v; }
         renderToolbar();
       } else if (sel.t === "zone") {
         const z = state.zones[sel.i];
@@ -2594,7 +2689,10 @@
       } else if (tab === "num") {
         body = `<div class="pal-row"><span class="pal-badge">${nextNum}</span><p class="pal-note">경기장을 누를 때마다 다음 번호가 붙어요.</p><button type="button" class="pal-btn" data-numreset>1부터 다시</button></div>`;
       } else if (tab === "text") {
-        body = `<div class="pal-row"><p class="pal-note">글자를 넣을 곳을 경기장에서 누르세요. 위에 뜨는 칸에 바로 입력할 수 있어요.</p></div>`;
+        body = `<div class="pal-row">${Object.entries(TEXT_STYLES).map(([k, n]) => `<button type="button" class="pi pi-shape ${textStyle === k ? "on" : ""}" data-tstyle="${k}"><span class="shp">${TEXT_ICON[k]}</span><span>${n}</span></button>`).join("")}
+          <span class="pal-sep"></span>
+          ${TEXT_COLORS.map((c) => `<button type="button" class="pal-sw ${textColor === c ? "on" : ""}" data-tcolor="${c}" style="--c:${c}" aria-label="색"></button>`).join("")}
+          <p class="pal-note">모양 · 색을 고르고 글자를 넣을 곳을 경기장에서 누르세요. 위에 뜨는 칸에 바로 입력할 수 있어요.</p></div>`;
       } else if (tab === "zone") {
         body = `<div class="pal-row">
           ${Object.entries(ZONE_SHAPES).map(([k, n]) => `<button type="button" class="pi pi-shape ${zoneShape === k ? "on" : ""}" data-zone="${k}"><span class="shp">${{ rect: "▢", circle: "◯", tri: "△" }[k]}</span><span>${n}</span></button>`).join("")}
@@ -2662,13 +2760,30 @@
       if ("zhatch" in b.dataset) { zoneHatch = !zoneHatch; if (!zoneHatch && !zoneFill) zoneFill = true; renderPalette(); return; }
       if ("zfill" in b.dataset) { zoneFill = !zoneFill; if (!zoneHatch && !zoneFill) zoneHatch = true; renderPalette(); return; }
       if (b.dataset.zcolor) { zoneColor = b.dataset.zcolor; renderPalette(); }
+      if (b.dataset.tstyle) { textStyle = b.dataset.tstyle; renderPalette(); }
+      if (b.dataset.tcolor) { textColor = b.dataset.tcolor; renderPalette(); }
     });
 
     /* ----- 재생: 같은 선수(복사본)를 순서대로 이어서 움직임 ----- */
+    // 싸카매니저: 장면마다 길이가 따로 · 공은 실제 공 속도(땅볼 · 뜬공 포물선) · 선수는 달리기 속도 · 다이빙은 준비 → 구르기 → 날아감
     const ease = (t) => t * t * (3 - 2 * t);
     const lerpAngle = (a, b, t) => { const d = ((b - a + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI; return a + d * t; };
-    function play() {
-      if (playing) { stop(); return true; }
+    const DIVES = new Set(["dive_low", "dive_mid", "dive_high"]);
+    const SHUFFLE = new Set(["set", "set_low", "set_high", "sidestep"]); // 골키퍼가 옆으로 스텝 (몸은 앞을 봄)
+    const isAir = (a, b) => Math.max(a.h || 0, b.h || 0) > 0.3;
+    const isDive = (a, b) => a.kind === "gk" && DIVES.has(b.pose) && !DIVES.has(a.pose);
+    const isShuffle = (a, b) => a.kind === "gk" && SHUFFLE.has(b.pose) && SHUFFLE.has(a.pose);
+    // 이 움직임에 실제로 걸리는 시간 (초)
+    function natTime(a, b) {
+      if (SPROPS.every((k) => a[k] === b[k])) return 0; // 이 장면에서 안 움직임
+      const d = Math.hypot(b.x - a.x, b.z - a.z);
+      // 공: 땅볼 19m/s · 22m 안에서 뜨는 공은 슈팅처럼 빠르게(24m/s) · 그보다 길면 크로스 · 롱볼(17m/s, 높은 포물선)
+      if (a.kind === "ball") return d < 0.3 ? 0.4 : !isAir(a, b) ? Math.max(0.3, d / 19) : d <= 22 ? Math.max(0.3, d / 24) : Math.max(0.6, d / 17);
+      if (isDive(a, b)) return 0.2 + Math.max(0.35, d / 6.5);
+      if (d > 0.6) return d / (isShuffle(a, b) ? 3.2 : 6) + 0.35;
+      return 0.6; // 제자리에서 자세만
+    }
+    function seqGroups() {
       const groups = new Map();
       state.items.forEach((it) => {
         if (!it.step || !canSequence(it.kind)) return;
@@ -2676,14 +2791,49 @@
         if (!groups.has(k)) groups.set(k, []);
         groups.get(k).push(it);
       });
+      groups.forEach((g) => g.sort((a, b) => a.step - b.step));
+      return groups;
+    }
+    // 장면 줄: 장면 번호 · 길이(직접 정한 것 / 자동) · 시작 시각
+    const sceneMode = () => state.scenes.length > 0;
+    // 장면 모드: 장면마다 모든 선수 · 공의 모습 (움직이는 것만)
+    function sceneGroups() {
+      flushScene();
+      const base = sc === 0 ? state.items : baseItems;
+      const res = Array.from({ length: state.scenes.length + 1 }, (_, k) => resolveAt(k, base));
+      const groups = new Map();
+      base.forEach((b) => {
+        if (!canSequence(b.kind)) return;
+        const keys = res.map((r, k) => ({ ...b, ...r.get(b.id), step: k + 1 }));
+        if (keys.some((x) => SPROPS.some((p) => x[p] !== keys[0][p]))) groups.set(b.id, keys);
+      });
+      return groups;
+    }
+    const durOf = (st) => (sceneMode() ? state.sceneDur[st - 2] : state.stepDur && state.stepDur[st]);
+    function timeline(groups = sceneMode() ? sceneGroups() : seqGroups()) {
+      const steps = [...new Set([...groups.values()].filter((g) => g.length > 1).flat().map((k) => k.step))].sort((a, b) => a - b);
+      const at = {}, auto = {}, dur = {};
+      let T = 0;
+      steps.forEach((st, i) => {
+        if (i === 0) { at[st] = 0; return; }
+        const prev = steps[i - 1];
+        let need = 0;
+        groups.forEach((g) => { for (let j = 0; j < g.length - 1; j++) { const a = g[j], b = g[j + 1]; if (a.step <= prev && b.step >= st) need = Math.max(need, natTime(a, b) / Math.max(1, steps.filter((x) => x > a.step && x <= b.step).length)); } });
+        auto[st] = Math.round(Math.max(0.4, need || 0.8) * 10) / 10;
+        dur[st] = durOf(st) != null ? durOf(st) : auto[st];
+        T += dur[st]; at[st] = T;
+      });
+      return { steps, at, auto, dur, total: T };
+    }
+    function play() {
+      if (playing) { stop(); return true; }
+      const groups = sceneMode() ? sceneGroups() : seqGroups();
       if (![...groups.values()].some((g) => g.length > 1)) return false;
       select(null);
-      const hidden = new Set(state.items.filter((i) => groups.has(i.pid || i.id)).map((i) => i.id));
+      const hidden = new Set(state.items.filter((i) => groups.has(sceneMode() ? i.id : i.pid || i.id)).map((i) => i.id));
       world.itemsG.children.forEach((o) => { if (hidden.has(o.userData.itemId)) o.visible = false; });
-      const steps = [], figs = [];
+      const figs = [];
       const actors = [...groups.values()].map((keys) => {
-        keys.sort((a, b) => a.step - b.step);
-        keys.forEach((k) => steps.push(k.step));
         const first = keys[0];
         if (isPerson(first.kind)) {
           const fig = { it: { ...first, op: 1 }, rig: makeRig() };
@@ -2694,35 +2844,55 @@
         world.scene.add(obj);
         return { keys, obj };
       });
-      playing = { actors, figs, hide: hidden, min: Math.min(...steps), max: Math.max(...steps), start: performance.now() };
-      setMode(mode); overNeeds = true;
+      playing = { actors, figs, hide: hidden, tl: timeline(groups), start: performance.now() };
+      setMode(mode); overNeeds = true; renderSteps();
       onPlayChange && onPlayChange(true);
       return true;
     }
     function stepPlayback() {
-      const p = playing;
-      const s = p.min + (performance.now() - p.start) / 1000 / STEP_T;
+      const p = playing, tl = p.tl;
+      const e = (performance.now() - p.start) / 1000;
       p.actors.forEach(({ keys, obj, fig }) => {
-        const tgt = obj ? obj : null;
+        // 지금 시각이 어느 두 위치 사이인지 · 그 사이에서 실제로 움직이는 시간은 끝 장면에 맞춰 끝남 (공이 닿는 순간 다이빙이 닿게)
         let k0 = keys[0], k1 = keys[0], f = 0;
-        if (s >= keys[keys.length - 1].step) k0 = k1 = keys[keys.length - 1];
-        else if (s > keys[0].step) {
-          for (let i = 0; i < keys.length - 1; i++) if (s >= keys[i].step && s < keys[i + 1].step) { k0 = keys[i]; k1 = keys[i + 1]; break; }
-          f = (s - k0.step) / (k1.step - k0.step);
+        const last = keys[keys.length - 1];
+        if (e >= tl.at[last.step]) k0 = k1 = last;
+        else if (e > tl.at[keys[0].step]) {
+          for (let i = 0; i < keys.length - 1; i++) if (e >= tl.at[keys[i].step] && e < tl.at[keys[i + 1].step]) { k0 = keys[i]; k1 = keys[i + 1]; break; }
+          const ta = tl.at[k0.step], tb = tl.at[k1.step];
+          const seg = tb - ta, need = natTime(k0, k1);
+          const md = k0.kind === "ball" || isDive(k0, k1) ? Math.min(seg, need) : Math.min(seg, Math.max(need * 1.25, seg * 0.6));
+          f = Math.min(1, Math.max(0, (e - (tb - md)) / (md || 1)));
         }
-        const m = ease(f);
-        const x = k0.x + (k1.x - k0.x) * m, z = k0.z + (k1.z - k0.z) * m, rot = lerpAngle(k0.rot || 0, k1.rot || 0, m);
+        const dx = k1.x - k0.x, dz = k1.z - k0.z, dist = k0 === k1 ? 0 : Math.hypot(dx, dz);
         if (fig) {
-          // 싸카매니저: 자리를 옮길 때는 달려서 (다리 · 팔을 번갈아 휘두르고 · 살짝 들썩 · 앞으로 숙임 · 가는 쪽을 봄)
-          //  → 도착 무렵에 다음 자세로 바뀜. 제자리에서 자세만 바뀌면 예전처럼
-          const dx = k1.x - k0.x, dz = k1.z - k0.z, dist = k0 === k1 ? 0 : Math.hypot(dx, dz);
-          const moving = dist > 0.6;
+          if (k0 !== k1 && isDive(k0, k1)) {
+            // 다이빙: 앞 20% 준비(낮게 · 제자리) → 바닥을 차고 옆으로 날아감 (처음 빠르게) · 몸은 앞을 봄
+            const prep = 0.2 / natTime(k0, k1);
+            const g = f < prep ? 0 : (f - prep) / (1 - prep);
+            const m = 1 - Math.pow(1 - g, 2.2);
+            const x = k0.x + dx * m, z = k0.z + dz * m, rot = lerpAngle(k0.rot || 0, k1.rot || 0, ease(g));
+            const pr = Math.min(1, f / Math.max(0.01, prep));
+            const prepP = lerpParams(poseParams(k0.pose, k0.mirror), poseParams("set_low", k0.mirror), 0.6 * pr * (1 - g));
+            const pt = ease(Math.min(1, g / 0.5));
+            Object.assign(fig.it, { x, z, rot });
+            fig.it._blend = g > 0 ? ["set_low", k0.mirror, k1.pose, k1.mirror, pt] : [k0.pose, k0.mirror, "set_low", k0.mirror, 0.6 * pr];
+            fig.it._run = null;
+            poseRig(fig.rig, fig.it, g > 0 ? lerpParams(poseParams("set_low", k0.mirror), poseParams(k1.pose, k1.mirror), pt) : prepP);
+            return;
+          }
+          const m = ease(f);
+          const x = k0.x + dx * m, z = k0.z + dz * m, rot = lerpAngle(k0.rot || 0, k1.rot || 0, m);
+          // 자리를 옮길 때는 달려서 (다리 · 팔을 번갈아 · 살짝 들썩 · 가는 쪽을 봄) → 도착 무렵에 다음 자세로
+          // 골키퍼가 준비 자세끼리 옮기면 옆 스텝 (몸은 앞을 봄 · 보폭 작게)
+          const moving = dist > 0.6, shuffle = moving && isShuffle(k0, k1);
           const pt = ease(Math.min(1, Math.max(0, moving ? (f - 0.62) / 0.38 : (f - 0.3) / 0.7)));
           const base = lerpParams(poseParams(k0.pose, k0.mirror), poseParams(k1.pose, k1.mirror), pt);
           let par = base, face = rot;
+          const w0 = Math.min(1, Math.min(f, 1 - f) / 0.16) * Math.min(1, dist / 2.2) * (shuffle ? 0.45 : 1);
           if (moving) {
-            const w = Math.min(1, Math.min(f, 1 - f) / 0.16) * Math.min(1, dist / 2.2); // 출발 · 도착 무렵엔 천천히 섞임
-            const ph = (dist * m) / 1.7 * Math.PI * 2; // 1.7m 마다 한 걸음 주기
+            const stride = shuffle ? 0.9 : 1.7;
+            const ph = (dist * m) / stride * Math.PI * 2;
             const sn = Math.sin(ph);
             const run = JSON.parse(JSON.stringify(base));
             run.sp = [0.2, 0]; run.hd = -0.12;
@@ -2731,29 +2901,106 @@
             run.la = [0.75 * sn, 0.12]; run.ra = [-0.75 * sn, -0.12];
             run.le = [-1.35, 0]; run.re = [-1.35, 0];
             run.air = 0.045 * Math.abs(Math.sin(ph));
-            par = lerpParams(base, run, w);
-            face = lerpAngle(rot, Math.atan2(dx, dz), w); // 달리는 동안은 가는 쪽을 봄
+            par = lerpParams(base, run, w0);
+            if (!shuffle) face = lerpAngle(rot, Math.atan2(dx, dz), w0); // 달리는 동안은 가는 쪽을 봄
           }
           Object.assign(fig.it, { x, z, rot: face });
-          fig.it._blend = [k0.pose, k0.mirror, k1.pose, k1.mirror, pt]; // 3D 선수: 두 자세 사이
-          fig.it._run = moving ? { ph: ((dist * m) / 1.7) % 1, w: Math.min(1, Math.min(f, 1 - f) / 0.16) * Math.min(1, dist / 2.2) } : null; // 3D 모델 달리기 주기
+          fig.it._blend = [k0.pose, k0.mirror, k1.pose, k1.mirror, pt];
+          fig.it._run = moving && !shuffle ? { ph: ((dist * m) / 1.7) % 1, w: w0 } : null;
           poseRig(fig.rig, fig.it, par);
           return;
         }
-        void tgt;
-        obj.position.set(x, 0, z);
-        obj.rotation.y = rot;
-        if (obj.children[0]) { const h0 = k0.h || 0, h1 = k1.h || 0; obj.children[0].position.y = 0.11 + h0 + (h1 - h0) * m + Math.sin(Math.PI * m) * (k0 === k1 ? 0 : Math.max(h0, h1) > 0.3 ? 1.2 : 0); }
+        // 공: 땅볼은 처음 빠르고 점점 느려짐 · 뜬공은 일정한 빠르기로 포물선
+        const air = k0 !== k1 && isAir(k0, k1);
+        const m = k0 === k1 ? 1 : air ? f : 1 - Math.pow(1 - f, 1.6);
+        obj.position.set(k0.x + dx * m, 0, k0.z + dz * m);
+        obj.rotation.y = lerpAngle(k0.rot || 0, k1.rot || 0, m);
+        if (obj.children[0]) {
+          const h0 = k0.h || 0, h1 = k1.h || 0;
+          const apex = !air ? 0 : dist <= 22 ? dist * 0.04 : Math.min(6, Math.max(1, dist * 0.12)); // 슈팅은 낮게 쭉 · 크로스는 높게
+          obj.children[0].position.y = 0.11 + h0 + (h1 - h0) * m + Math.sin(Math.PI * m) * apex;
+          obj.children[0].rotation.x = (dist * m) / 0.11; // 굴러감
+        }
       });
       needs = true; overNeeds = true;
-      if (s > p.max + 0.9) stop();
+      if (e > tl.total + 0.9) stop();
     }
+    // 장면 줄 (작전판 아래): 장면마다 길이 · 자동으로 · 다음 장면 추가
+    const stepBar = document.createElement("div");
+    stepBar.className = "gk-steps"; stepBar.hidden = true;
+    if (palette && palette.parentNode) palette.parentNode.insertBefore(stepBar, palette);
+    let stepSig = "";
+    function renderSteps(force) {
+      const scn = sceneMode();
+      const tl = scn ? timeline() : timeline(seqGroups());
+      const sig = JSON.stringify([scn, sc, state.scenes.length, tl.steps, tl.dur, tl.auto, state.sceneDur, !!playing]);
+      if (!force && sig === stepSig) return;
+      stepSig = sig;
+      stepBar.hidden = false;
+      const N = state.scenes.length + 1;
+      const durTxt = (st) => (tl.dur[st] != null ? tl.dur[st] : 0.8).toFixed(1);
+      const man = (st) => durOf(st) != null;
+      if (scn || !tl.steps.length) {
+        // 장면 모드 (일반 작전판처럼): 장면을 눌러 고르고, 그 장면에서 선수 · 공을 옮기면 그 장면에만
+        stepBar.innerHTML = `<span class="gs-lab">장면</span><div class="gs-row">${Array.from({ length: N }, (_, k) => {
+          const st = k + 1;
+          return `<span class="gs-step ${k === sc ? "on" : ""} ${k && man(st) ? "man" : ""}"><button type="button" class="gs-go" data-go="${k}" title="장면 ${st} 고치기">${st}</button>${k === 0 ? "<small>시작</small>" : `<button type="button" data-sd="${st}" data-dv="-0.1" aria-label="짧게">−</button><em>${scn && tl.steps.length ? durTxt(st) : "0.8"}초</em><button type="button" data-sd="${st}" data-dv="0.1" aria-label="길게">+</button>${man(st) ? `<button type="button" class="gs-auto" data-sdauto="${st}" title="자동 길이로">자동</button>` : ""}`}</span>`;
+        }).join("")}<button type="button" class="gs-add" data-scadd title="지금 장면 다음에 장면 추가 — 그 장면에서 옮기면 움직임이 돼요">+ 장면</button>${sc > 0 ? '<button type="button" class="gs-del" data-scdel title="이 장면 지우기">이 장면 지우기</button>' : ""}</div>
+          ${N > 1 ? `<span class="gs-tot">${tl.total.toFixed(1)}초</span>` : `<span class="gs-tip">[+ 장면]을 누르고 선수 · 공을 옮기면 움직여요</span>`}`;
+        return;
+      }
+      // 예전 방식 ([＋ 다음 위치] 순서)
+      stepBar.innerHTML = `<span class="gs-lab">순서</span><div class="gs-row">${tl.steps.map((st, i) => (i === 0
+        ? `<span class="gs-step first"><b>${i + 1}</b><small>시작</small></span>`
+        : `<span class="gs-step ${man(st) ? "man" : ""}"><b>${i + 1}</b><button type="button" data-sd="${st}" data-dv="-0.1" aria-label="짧게">−</button><em>${durTxt(st)}초</em><button type="button" data-sd="${st}" data-dv="0.1" aria-label="길게">+</button>${man(st) ? `<button type="button" class="gs-auto" data-sdauto="${st}" title="자동 길이로">자동</button>` : ""}</span>`)).join("")}<button type="button" class="gs-add" data-scadd title="장면 방식으로 — 장면을 추가하고 그 장면에서 직접 옮겨요">+ 장면</button></div>
+        <span class="gs-tot">${tl.total.toFixed(1)}초</span>`;
+    }
+    stepBar.addEventListener("click", (ev) => {
+      if (playing) return;
+      const b = ev.target.closest("button"); if (!b) return;
+      if (b.dataset.go != null) { goScene(+b.dataset.go); return; }
+      if (b.hasAttribute("data-scadd")) {
+        pushUndo();
+        flushScene();
+        state.scenes.splice(sc, 0, {}); state.sceneDur.splice(sc, 0, null);
+        sc += 0; // 새 장면은 지금 장면과 똑같이 시작
+        const keep = sc; sc = keep; goScene(keep + 1);
+        if (hint) hint.textContent = `장면 ${keep + 2} — 선수 · 공을 옮기면 이 장면에서만 움직여요`;
+        return;
+      }
+      if (b.hasAttribute("data-scdel")) {
+        if (sc === 0) return;
+        pushUndo();
+        flushScene();
+        const k = sc;
+        // 이 장면에서 옮긴 것은 다음 장면이 이어받게 (다음 장면에 없는 값만)
+        const gone = state.scenes[k - 1] || {}, nx = state.scenes[k];
+        if (nx) Object.entries(gone).forEach(([id, p]) => { nx[id] = { ...p, ...(nx[id] || {}) }; });
+        // 지울 장면을 빼고 앞 장면으로 (지금 보이는 모습을 버리고 다시 그림)
+        sc = 0; state.items = baseItems; baseItems = null;
+        state.scenes.splice(k - 1, 1); state.sceneDur.splice(k - 1, 1);
+        goScene(k - 1);
+        return;
+      }
+      const scn = sceneMode();
+      const tl = timeline();
+      pushUndo();
+      if (scn) {
+        if (b.dataset.sd) { const st = +b.dataset.sd; state.sceneDur[st - 2] = Math.round(Math.min(8, Math.max(0.2, (tl.dur[st] || 0.8) + +b.dataset.dv)) * 10) / 10; }
+        else if (b.dataset.sdauto) state.sceneDur[+b.dataset.sdauto - 2] = null;
+      } else {
+        state.stepDur = state.stepDur || {};
+        if (b.dataset.sd) { const st = b.dataset.sd; state.stepDur[st] = Math.round(Math.min(8, Math.max(0.2, (tl.dur[st] || 0.8) + +b.dataset.dv)) * 10) / 10; }
+        else if (b.dataset.sdauto) delete state.stepDur[b.dataset.sdauto];
+      }
+      renderSteps(true);
+    });
     function stop() {
       if (!playing) return;
       playing.actors.forEach(({ obj }) => { if (obj) world.scene.remove(obj); });
       playing = null;
       world.itemsG.children.forEach((o) => { o.visible = true; });
-      setMode(mode); dirty();
+      setMode(mode); dirty(); renderSteps();
       if (rec && rec.done) rec.done();
       onPlayChange && onPlayChange(false);
     }
@@ -2765,11 +3012,14 @@
     const load = (s) => {
       stop();
       state = normalize(JSON.parse(JSON.stringify(s)));
+      sc = 0; baseItems = null;
+      const sc0 = s && s._sc > 0 ? Math.min(state.scenes.length, s._sc | 0) : 0; // 되돌리기: 고치던 장면 그대로
       camera = makeCamera(state.angle); camera.aspect = W / H; camera.updateProjectionMatrix();
       world.setTurf(state.turf);
       nextNum = Math.max(0, ...state.marks.filter((m) => m.kind === "num").map((m) => m.n)) + 1;
       select(null);
       rebuildAll();
+      if (sc0) goScene(sc0);
     };
 
     return {
@@ -2787,11 +3037,11 @@
         rebuildAll(); renderToolbar();
       },
       setTurf(t) { if (!TURF_STYLE[t]) return; pushUndo(); state.turf = t; world.setTurf(t); dirty(); },
-      getState: () => JSON.parse(snap()),
+      getState: () => { const o = JSON.parse(snap()); delete o._sc; return o; },
       load(s) { pushUndo(); load(s); },
       undo() { const prev = undoS.pop(); if (!prev) return false; redoS.push(snap()); load(JSON.parse(prev)); onChange && onChange(); return true; },
       redo() { const next = redoS.pop(); if (!next) return false; undoS.push(snap()); load(JSON.parse(next)); onChange && onChange(); return true; },
-      clear() { stop(); if (this.isEmpty()) return; pushUndo(); state.items = []; state.lines = []; state.marks = []; state.zones = []; nextNum = 1; select(null); rebuildAll(); renderPalette(); },
+      clear() { stop(); if (this.isEmpty()) return; pushUndo(); state.items = []; state.lines = []; state.marks = []; state.zones = []; state.scenes = []; state.sceneDur = []; sc = 0; baseItems = null; nextNum = 1; select(null); rebuildAll(); renderPalette(); },
       play, stop, copySelected, deleteSelected, duplicateSelected, copyToClip, pasteClip,
       escape() { if (mode !== "select") setMode("select"); else select(null); },
       refresh() { resize(); },

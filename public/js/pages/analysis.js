@@ -802,7 +802,9 @@ export async function studio(el, { id, mode }) {
   const visible = (it) => (isLive(it)
     ? (pauseOnly(it) ? frozenWith(it) || (!freeze && video.paused && !recording?.hq && Math.abs(t() - it.t0) < 0.06) // 멈춤 장면의 화살표: 멈춤 동안만 (끝나면 선수 따라가기만 이어짐)
       : (t() >= it.t0 - 0.02 || (it.k === 'arrow' && frozenWith(it))) && (it.t1 == null || t() <= it.t1 + (it.k === 'timer' ? 1.5 : 0.02)) && !cutOff(it) && !speedOver(it)) // 스톱워치: 끝난 시간을 1.5초 더 보여줌
-    : (spanOn(it) && inSpan(it)) || (recording?.hq ? !!freeze?.items.includes(it) : freeze ? freeze.items.includes(it) : video.paused && Math.abs(t() - it.t0) < 0.06)); // 멈춤 중엔 같은 장면으로 묶인 그림 모두 (내보낸 영상과 똑같이)
+    : (spanOn(it) && inSpan(it)) || (freeze ? freeze.items.includes(it) && ownHold(it) : !recording?.hq && video.paused && Math.abs(t() - it.t0) < 0.06)); // 멈춤 중엔 같은 장면의 그림을 각자 자기 초만큼만 (가장 긴 것에 맞춰 다 같이 남지 않게)
+  // 멈춘 뒤 흐른 시간이 이 그림의 멈춤 초(늦게 나오기 · 그어지는 시간 포함) 안인지
+  const ownHold = (it) => (clock() - freeze.start) / 1000 <= Math.max(it.hold || 0, (it.dl || 0) + (animSec(it) || 0) + 1) + 0.05; // 멈춤 중엔 같은 장면으로 묶인 그림 모두 (내보낸 영상과 똑같이)
   const toNorm = (e) => {
     const r = canvas.getBoundingClientRect();
     return { x: Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), y: Math.min(1, Math.max(0, (e.clientY - r.top) / r.height)) };
@@ -1259,9 +1261,12 @@ export async function studio(el, { id, mode }) {
   // 흐르는 빛 시계: 강조 멈춤 중엔 멈춘 뒤 흐른 시간, 그 밖엔 영상 시간 (내보내기에서도 똑같이)
   const flowT = () => (freeze ? clock() / 1000 : video.paused && !recording ? undefined : t()); // 멈춰서 고칠 땐 빛 없이
   // 이 시각 장면에 멈춤(그림 멈춰 보여주기)이 있는지 · 지금 멈춤이 이 그림의 장면인지
-  const sceneHeld = (t0) => tele.items.some((x) => x.hold > 0 && !x.live && x.k !== 'slow' && Math.abs(x.t0 - t0) <= HOLD_GROUP); // 멈춤을 거는 기준과 똑같이 (checkHold · holdGroup)
-  const pauseOnly = (it) => it.k === 'arrow' && it.live && sceneHeld(it.t0); // 멈춤이 있는 장면의 '재생하며' 화살표 → 멈춤 동안만 보여줌
-  const frozenWith = (it) => !!freeze?.items?.length && Math.abs(freeze.items[0].t0 - it.t0) <= HOLD_GROUP;
+  // 멈춤은 멈춘 그림 하나(같은 장면의 멈춘 그림들)에만 걸림 — '재생하며' 화살표 · 따라가는 그림은 멈춤에 끌려가지 않고 자기 시간대로 영상을 따라감
+  // (예전: 1초 안에 멈춘 그림이 있으면 근처 '재생하며' 화살표까지 멈춤 동안만 보이고 멈췄음)
+  const SAME_T = 0.06; // 같은 순간 (한 프레임 남짓)
+  const sceneHeld = (t0) => tele.items.some((x) => x.hold > 0 && !x.live && x.k !== 'slow' && Math.abs(x.t0 - t0) <= SAME_T);
+  const pauseOnly = () => false;
+  const frozenWith = (it) => !!freeze?.items?.length && (isLive(it) ? freeze.items.some((x) => Math.abs(x.t0 - it.t0) <= SAME_T) : Math.abs(freeze.items[0].t0 - it.t0) <= HOLD_GROUP); // 따라가는 그림은 멈춘 그 순간에 이미 나와 있을 때만 멈춤 동안 보임
   function appear(it) {
     const sec = animSec(it);
     if (sec <= 0) return 1; // 0초 = 바로 보임
@@ -1857,7 +1862,7 @@ export async function studio(el, { id, mode }) {
   }
 
   // 같은 장면(0.6초 안)에 나타나는 그림들은 한 번만 멈춤 — 멈춤 시간은 그중 가장 긴 것 (도구 수만큼 늘어나지 않게)
-  const HOLD_GROUP = 1.0;
+  const HOLD_GROUP = 0.25; // 거의 같은 순간(0.25초 안)에 그린 것만 한 멈춤으로 (예전 1초 → 조금 떨어져 그린 다른 도구까지 그 멈춤 · 그 초에 걸렸음)
   // 같은 장면 안의 순서: 그림마다 순서 번호(ord, 같은 번호는 같이) · 장면마다 간격(gap 초) → 늦게 나오기(dl) = (순서-1) × 간격
   const sceneGap = (items) => (items.find((x) => x.gap != null)?.gap ?? 0.8);
   function applyOrder(items) {
@@ -3344,8 +3349,10 @@ export async function studio(el, { id, mode }) {
   const zoomPref = { shape: 'circle', z: 2, r: 0.1 }; // 돋보기 기본값 (마지막에 고른 값 기억)
   const newItem = (k, extra) => {
     let t0 = +t().toFixed(2);
-    // 1초 안에 이미 멈춤이 있는 장면이 있으면 그 장면에 붙임 — 같은 장면 그림들은 한 번만 멈추게 (조금 넘기고 그려도)
-    const near = tele.items.filter((x) => x.hold > 0 && !x.live && Math.abs(x.t0 - t0) <= HOLD_GROUP).sort((a, b) => Math.abs(a.t0 - t0) - Math.abs(b.t0 - t0))[0];
+    // 멈추는 그림만: 1초 안에 이미 멈춤이 있는 장면이 있으면 그 장면에 붙임 — 같은 장면 그림들은 한 번만 멈추게 (조금 넘기고 그려도)
+    // '재생하며' 화살표 · 따라가는 그림은 붙이지 않음 (그린 그 시간 그대로 — 근처 멈춤 시간에 걸리지 않게)
+    const willLive = isLive({ k, ...extra, ...((k === 'spot' || k === 'light') && !followPref ? { still: true } : {}) });
+    const near = willLive ? null : tele.items.filter((x) => x.hold > 0 && !x.live && Math.abs(x.t0 - t0) <= HOLD_GROUP).sort((a, b) => Math.abs(a.t0 - t0) - Math.abs(b.t0 - t0))[0];
     if (near) t0 = near.t0;
     const dur = +tele.set.dur || 5;
     // 모든 그림: 나타나는 장면에서 4초 멈춤 (그림마다 수정 가능). 트래킹 · 연결선은 멈춘 뒤 따라가는 시간 동안 따라감
