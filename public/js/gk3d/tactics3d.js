@@ -1580,6 +1580,9 @@
   // 싸카매니저: 텍스트 모양 · 색 (말풍선만 있던 것 → 5가지 모양 · 8가지 색)
   const TEXT_STYLES = { bubble: "말풍선", think: "생각", box: "상자", tag: "이름표", plain: "글자만" };
   const TEXT_ICON = { bubble: "말", think: "◌", box: "▭", tag: "▍", plain: "A" };
+  // 글자 크기: 예전 작게 · 보통 · 크게(s · m · l) 도 그대로 읽음
+  const TEXT_SIZES = [9, 11, 14, 17, 21, 26, 32, 40];
+  const textPx = (m) => (typeof m.size === "number" ? m.size : { s: 11, m: 14, l: 19 }[m.size || "m"] || 14);
   const TEXT_COLORS = ["#ffffff", "#ffd23f", "#e5383b", "#2f6fdc", "#39e75f", "#ff8c1a", "#a855f7", "#111111"];
   const LINE_Y = 0.03;
   const UP = V3(0, 1, 0);
@@ -1741,7 +1744,7 @@
         g.fillText(String(m.n), px, py + u * 0.6);
         if (picked) { g.beginPath(); g.arc(px, py, r + u * 4, 0, Math.PI * 2); g.lineWidth = u * 1.4; g.setLineDash([u * 4, u * 3]); g.strokeStyle = "#fff"; g.stroke(); g.setLineDash([]); }
       } else {
-        const fs = u * ({ s: 11, m: 14, l: 19 }[m.size || "m"]);
+        const fs = u * textPx(m);
         const st = TEXT_STYLES[m.style] ? m.style : "bubble";
         const col = isHex(m.color) ? m.color : (st === "plain" || st === "bubble" || st === "think" ? "#ffffff" : "#ffd23f");
         const ink = st === "plain" ? col : numInk(col);
@@ -2168,6 +2171,7 @@
       og.setTransform(dpr, 0, 0, dpr, 0, 0);
       og.clearRect(0, 0, W, H);
       drawOverlay(og, proj, state, unit(), { sel: playing ? null : sel, draft: draft && draft.line, cam: camera, w: W, h: H, figScale: (ANGLES[state.angle] || {}).fig, rigOf, hide: playing && playing.hide, actors: playing ? playing.figs : [] });
+      if (playing && playing.fx && playing.fx.length) drawSaveFx(og);
       if (draft && draft.zone) {
         const pts = zonePts({ shape: zoneShape, a: draft.zone.a, b: draft.zone.b }).map(([x, z]) => proj(V3(x, 0.01, z)));
         og.beginPath(); pts.forEach(([x, y], k) => og[k ? "lineTo" : "moveTo"](x, y)); og.closePath();
@@ -2553,8 +2557,8 @@
           html += B("numDown", "−", "번호 줄이기") + `<span class="ftb-name">${m.n}</span>` + B("numUp", "+", "번호 늘리기");
           html += NUM_COLORS.map((c) => `<button type="button" class="sw ${(m.color || "#e5383b") === c ? "on" : ""}" data-a="numColor" data-v="${c}" style="--c:${c}"></button>`).join("");
         } else {
-          html += `<input data-f="label" value="${esc(m.label)}" maxlength="60" aria-label="텍스트 내용" />`;
-          html += ["s", "m", "l"].map((v, k) => B("size", ["가", "가", "가"][k], ["작게", "보통", "크게"][k], `data-v="${v}" class="sz sz-${v} ${m.size === v ? "on" : ""}"`)).join("");
+          html += `<textarea data-f="label" rows="${Math.min(4, String(m.label || "").split("\n").length)}" maxlength="300" aria-label="텍스트 내용 (Enter 는 다음 줄)" placeholder="Enter 로 다음 줄">${esc(m.label)}</textarea>`;
+          html += B("fsDown", "가−", "글자 작게") + `<span class="ftb-name">${textPx(m)}</span>` + B("fsUp", "가+", "글자 크게");
           html += `<span class="ftb-br"></span>` + Object.entries(TEXT_STYLES).map(([k, n]) => B("tstyle", n, `${n} 모양`, `data-v="${k}" class="tg ${(m.style || "bubble") === k ? "on" : ""}"`)).join("");
           html += TEXT_COLORS.map((c) => `<button type="button" class="sw ${(m.color || "") === c ? "on" : ""}" data-a="tcolor" data-v="${c}" style="--c:${c}" title="색"></button>`).join("");
         }
@@ -2645,6 +2649,7 @@
         else if (a === "numDown") m.n = Math.max(1, m.n - 1);
         else if (a === "numColor") m.color = v;
         else if (a === "size") m.size = v;
+        else if (a === "fsUp" || a === "fsDown") { const i = TEXT_SIZES.indexOf(textPx(m)); m.size = TEXT_SIZES[Math.max(0, Math.min(TEXT_SIZES.length - 1, (i < 0 ? 2 : i) + (a === "fsUp" ? 1 : -1)))]; }
         else if (a === "tstyle") { m.style = v; textStyle = v; }
         else if (a === "tcolor") { m.color = v; textColor = v; }
         renderToolbar();
@@ -2663,6 +2668,7 @@
       if (e.target.dataset.f !== "label" || !sel || sel.t !== "mark") return;
       if (!typing) { pushUndo(); typing = true; }
       state.marks[sel.i].label = e.target.value;
+      e.target.rows = Math.min(4, e.target.value.split("\n").length);
       overNeeds = true;
     });
     ftb.addEventListener("change", () => { typing = false; });
@@ -2797,7 +2803,7 @@
     // 장면 줄: 장면 번호 · 길이(직접 정한 것 / 자동) · 시작 시각
     const sceneMode = () => state.scenes.length > 0;
     // 장면 모드: 장면마다 모든 선수 · 공의 모습 (움직이는 것만)
-    function sceneGroups() {
+    function sceneGroups(allBalls) {
       flushScene();
       const base = sc === 0 ? state.items : baseItems;
       const res = Array.from({ length: state.scenes.length + 1 }, (_, k) => resolveAt(k, base));
@@ -2805,7 +2811,7 @@
       base.forEach((b) => {
         if (!canSequence(b.kind)) return;
         const keys = res.map((r, k) => ({ ...b, ...r.get(b.id), step: k + 1 }));
-        if (keys.some((x) => SPROPS.some((p) => x[p] !== keys[0][p]))) groups.set(b.id, keys);
+        if ((allBalls && b.kind === "ball") || keys.some((x) => SPROPS.some((p) => x[p] !== keys[0][p]))) groups.set(b.id, keys);
       });
       return groups;
     }
@@ -2825,10 +2831,46 @@
       });
       return { steps, at, auto, dur, total: T };
     }
+    // 손 높이 (자세마다) — 잡은 공은 이 높이에
+    const HAND_H = { set: 0.95, set_low: 0.6, set_high: 1.2, sidestep: 0.9, run: 1.0, catch_high: 2.15, catch_mid: 1.15, catch_low: 0.3, jump: 2.4, punch: 2.3, dive_low: 0.3, dive_mid: 0.75, dive_high: 1.5, onevone: 0.35, kblock: 0.4, spread: 0.7, gkpass: 0.2, kick: 0.2, roll: 0.25, throw: 2.0 };
+    // 장면(순서)마다 공이 누구 손에 있는지: 선수 1.1m 안에 놓으면 그 선수가 잡은 것
+    function ballHolds(groups) {
+      const persons = [...groups.values()].filter((g) => isPerson(g[0].kind));
+      const used = new Set([...groups.values()].flat().map((k) => k.id));
+      const series = [...persons.map((keys) => ({ keys })), ...state.items.filter((i) => isPerson(i.kind) && !used.has(i.id) && !i.step).map((i) => ({ keys: [{ ...i, step: -1e9 }] }))];
+      const posAt = (keys, st) => { let k = keys[0]; for (const x of keys) if (x.step <= st) k = x; return k; };
+      const out = new Map();
+      [...groups.entries()].forEach(([key, g]) => {
+        if (g[0].kind !== "ball") return;
+        const ng = g.map((k) => ({ ...k })), at = {};
+        let any = false;
+        ng.forEach((k, i) => {
+          // 잡은 공을 다음 장면에서 안 옮겼으면 계속 들고 있음 (선수만 옮겨도 공이 따라감)
+          const pk = i > 0 ? ng[i - 1] : null, ph = pk && at[pk.step], og = g[i - 1];
+          if (ph && og && g[i].x === og.x && g[i].z === og.z) {
+            const q = posAt(ph.ps.keys, k.step);
+            // 다이빙 중이면 잡은 자리 그대로 · 일어서면 가슴 앞으로
+            const off = DIVES.has(q.pose) ? ph.off : [r2(Math.sin(q.rot || 0) * 0.3), r2(Math.cos(q.rot || 0) * 0.3)];
+            at[k.step] = { ps: ph.ps, off }; k.x = r2(q.x + off[0]); k.z = r2(q.z + off[1]); k.h = HAND_H[q.pose] ?? 1; any = true;
+            return;
+          }
+          let best = null, bd = 1.6; // 선수 1.6m 안 (앞에 놓아도 잡은 것으로)
+          series.forEach((ps) => { const q = posAt(ps.keys, k.step); const d = Math.hypot(k.x - q.x, k.z - q.z); if (d < bd) { bd = d; best = { ps, off: [k.x - q.x, k.z - q.z] }; } });
+          if (best) { at[k.step] = best; k.h = HAND_H[posAt(best.ps.keys, k.step).pose] ?? 1; any = true; }
+        });
+        // 안 움직이는 공은 움직이는 선수 손에 있을 때만
+        const moves = ng.some((k) => SPROPS.some((q) => k[q] !== ng[0][q]));
+        if (!moves && !(any && Object.values(at).some((b) => b.ps.keys.length > 1))) { groups.delete(key); return; }
+        groups.set(key, ng);
+        if (any) out.set(ng, { at, series });
+      });
+      return out;
+    }
     function play() {
       if (playing) { stop(); return true; }
-      const groups = sceneMode() ? sceneGroups() : seqGroups();
-      if (![...groups.values()].some((g) => g.length > 1)) return false;
+      const groups = sceneMode() ? sceneGroups(true) : seqGroups();
+      const holds = ballHolds(groups); // 선수 손에 붙은 공 (선방 · 캐칭)
+      if (![...groups.values()].some((g) => g.length > 1 && (g[0].kind !== "ball" || !g.every((k) => SPROPS.every((q) => k[q] === g[0][q])) || holds.has(g)))) return false;
       select(null);
       const hidden = new Set(state.items.filter((i) => groups.has(sceneMode() ? i.id : i.pid || i.id)).map((i) => i.id));
       world.itemsG.children.forEach((o) => { if (hidden.has(o.userData.itemId)) o.visible = false; });
@@ -2841,18 +2883,50 @@
           return { keys, fig };
         }
         const obj = makeItem({ ...first, op: 1, h: 0 });
+        obj.visible = false; // 위치 계산용 — 그림은 선수와 같은 2D 층에서 (공이 선수 뒤로 숨지 않게 · 가까운 쪽이 앞)
         world.scene.add(obj);
-        return { keys, obj };
+        const th = { it: { ...first, op: 1, h: 0 } };
+        figs.push(th);
+        return { keys, obj, th };
       });
-      playing = { actors, figs, hide: hidden, tl: timeline(groups), start: performance.now() };
+      const tl = timeline(groups);
+      // 공이 선수에게 닿는 순간: 선방 효과 · 그 뒤로는 손에 붙어서 같이 움직임
+      const fx = [];
+      actors.forEach((a) => {
+        const h = holds.get(a.keys); if (!h) return;
+        a.hold = h.at; h.series.forEach((ps) => { ps.actor = actors.find((x) => x.keys === ps.keys) || null; });
+        a.keys.forEach((k, i) => {
+          const H = h.at[k.step], P = i > 0 ? h.at[a.keys[i - 1].step] : null;
+          if (H && i > 0 && !(P && P.ps === H.ps)) fx.push({ t: tl.at[k.step], x: k.x, z: k.z, h: k.h || 0 });
+        });
+      });
+      actors.sort((a, b) => (a.obj ? 1 : 0) - (b.obj ? 1 : 0)); // 선수 먼저 움직이고 공이 따라감
+      playing = { actors, figs, hide: hidden, tl, fx, start: performance.now() };
       setMode(mode); overNeeds = true; renderSteps();
       onPlayChange && onPlayChange(true);
       return true;
     }
+    // 선방 효과: 공이 손에 닿는 순간 하얀 고리가 퍼지고 짧은 빛살 (0.5초)
+    function drawSaveFx(g) {
+      const e = (performance.now() - playing.start) / 1000, u = unit();
+      playing.fx.forEach((x) => {
+        const dt = e - x.t; if (dt < 0 || dt > 0.5) return;
+        const [cx, cy] = proj(V3(x.x, 0.11 + x.h, x.z)), k = dt / 0.5, a = 1 - k;
+        g.save();
+        if (dt < 0.12) { g.globalAlpha = (1 - dt / 0.12) * 0.55; g.fillStyle = "#fff"; g.beginPath(); g.arc(cx, cy, u * 16, 0, Math.PI * 2); g.fill(); }
+        g.globalAlpha = a; g.strokeStyle = "#fff"; g.lineWidth = u * 3 * a + u;
+        g.beginPath(); g.arc(cx, cy, u * (10 + 70 * k), 0, Math.PI * 2); g.stroke();
+        g.strokeStyle = "#ffd23f"; g.lineWidth = u * 2.2;
+        for (let i = 0; i < 8; i++) { const an = (i / 8) * Math.PI * 2 + 0.3, r0 = u * (14 + 40 * k), r1 = r0 + u * (14 * a + 4); g.beginPath(); g.moveTo(cx + Math.cos(an) * r0, cy + Math.sin(an) * r0); g.lineTo(cx + Math.cos(an) * r1, cy + Math.sin(an) * r1); g.stroke(); }
+        g.restore();
+      });
+    }
     function stepPlayback() {
       const p = playing, tl = p.tl;
       const e = (performance.now() - p.start) / 1000;
-      p.actors.forEach(({ keys, obj, fig }) => {
+      const holderXZ = (ps) => (ps.actor && ps.actor.fig ? [ps.actor.fig.it.x, ps.actor.fig.it.z] : [ps.keys[0].x, ps.keys[0].z]);
+      p.actors.forEach(({ keys, obj, fig, hold }) => {
+        const this_hold = (k) => (hold ? hold[k.step] : null);
         // 지금 시각이 어느 두 위치 사이인지 · 그 사이에서 실제로 움직이는 시간은 끝 장면에 맞춰 끝남 (공이 닿는 순간 다이빙이 닿게)
         let k0 = keys[0], k1 = keys[0], f = 0;
         const last = keys[keys.length - 1];
@@ -2910,6 +2984,14 @@
           poseRig(fig.rig, fig.it, par);
           return;
         }
+        // 손에 있는 공: 그 선수를 따라감 (잡은 채로 다이빙 · 이동)
+        const H0 = this_hold(k0), H1 = this_hold(k1);
+        if (H0 && (k0 === k1 || (H1 && H1.ps === H0.ps))) {
+          const hp = holderXZ(H0.ps), o1 = (H1 || H0).off, mm = k0 === k1 ? 0 : f;
+          obj.position.set(hp[0] + H0.off[0] + (o1[0] - H0.off[0]) * mm, 0, hp[1] + H0.off[1] + (o1[1] - H0.off[1]) * mm);
+          if (obj.children[0]) obj.children[0].position.y = 0.11 + (k0.h || 0) + ((k1.h || 0) - (k0.h || 0)) * ease(mm);
+          return;
+        }
         // 공: 땅볼은 처음 빠르고 점점 느려짐 · 뜬공은 일정한 빠르기로 포물선
         const air = k0 !== k1 && isAir(k0, k1);
         const m = k0 === k1 ? 1 : air ? f : 1 - Math.pow(1 - f, 1.6);
@@ -2922,6 +3004,7 @@
           obj.children[0].rotation.x = (dist * m) / 0.11; // 굴러감
         }
       });
+      p.actors.forEach((a) => { if (!a.th) return; const it = a.th.it; it.x = r2(a.obj.position.x); it.z = r2(a.obj.position.z); it.rot = a.obj.rotation.y; it.h = r2(Math.max(0, (a.obj.children[0] ? a.obj.children[0].position.y : 0.11) - 0.11)); });
       needs = true; overNeeds = true;
       if (e > tl.total + 0.9) stop();
     }

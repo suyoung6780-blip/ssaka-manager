@@ -188,3 +188,18 @@ body.gk3d-full .float-social, body.gk3d-full .to-top { display: none; }
 .gk3d .gs-del { color: #cfd3d1; font-weight: 500; }
 .gk3d .gs-tip { flex: none; color: #8e9491; font-size: 12px; }
 @media (max-width: 600px) { .gk3d .gs-tip { display: none; } }
+/* 싸카매니저: 글자 칸 (여러 줄) */
+.gk3d .ftb textarea { width: 170px; min-height: 32px; padding: 6px 8px; font-size: 13px; line-height: 1.35; resize: none; background: #0b0b0b; color: #fff; border: 1px solid var(--k-line-2); border-radius: 7px; font-family: inherit; }
+/* 아래 도구 줄: 여러 줄로 밀려 내려가지 않게 한 줄 + 옆으로 넘기기 */
+.gk3d .pal-row { flex-wrap: nowrap; }
+.gk3d .pal-row .pal-note { flex: none; max-width: 240px; white-space: normal; }
+.gk3d .pal-row > * { flex-shrink: 0; }
+/* 휴대폰: 고른 것 메뉴는 경기장 맨 위 한 줄 (선수 · 글자를 덮어서 안 눌리던 것) */
+@media (max-width: 700px) {
+  .gk3d .ftb, .gk3d .ftb:has(.ftb-br) { left: 6px !important; right: 6px; top: 6px !important; transform: none; max-width: none; flex-wrap: nowrap; justify-content: flex-start; white-space: nowrap; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; row-gap: 0; }
+  .gk3d .ftb::-webkit-scrollbar { display: none; }
+  .gk3d .ftb > * { flex-shrink: 0; }
+  .gk3d .ftb-br { flex-basis: auto; width: 1px; height: 26px; background: var(--k-line-2); margin: 0 4px; }
+  .gk3d .ftb textarea { width: 140px; max-height: 64px; }
+  .gk3d .pal-row .pal-note { display: none; }
+}

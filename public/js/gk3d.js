@@ -36,7 +36,7 @@ export function viewSess(box, s) {
 }
 export const sceneTag = (sc) => (sc?.kind === 'gk3d' ? '<span class="gk3d-tag">3D (GK)</span>' : '');
 
-const VER = '20261211a';
+const VER = '20261214b';
 const THREE_URL = 'https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js';
 let loading = null;
 const script = (src) => new Promise((ok, no) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => no(new Error('3D 엔진을 불러오지 못했어요')); document.head.appendChild(s); });
@@ -173,9 +173,10 @@ export function mountGK3D(box, initial = null, { editable = true, onChange = nul
   const onKey = (e) => {
     if (!root.isConnected) { document.removeEventListener('keydown', onKey); return; }
     if (e.key === 'Escape' && root.classList.contains('is-full')) { setFull(false); return; }
-    // 번호 · 글자를 넣다가 Enter → 선택 도구로 (글자 칸에 쓰는 중이면 글자를 마치고)
+    // 번호 · 글자를 넣다가 Enter → 선택 도구로 · 글자 칸에서는 Enter 가 다음 줄 (노트처럼) — 마칠 땐 ⌘ · Ctrl + Enter 나 바깥 누르기
     if (e.key === 'Enter' && !e.isComposing && pad && editable && active && !e.shiftKey) {
       const inLabel = e.target.closest?.('[data-f="label"]');
+      if (inLabel && !(e.metaKey || e.ctrlKey)) return;
       if (inLabel || !e.target.closest?.('input, textarea, select, button')) { e.preventDefault(); inLabel?.blur(); pad.escape(); if (inLabel) pad.escape(); return; }
     }
     if (!pad || !editable || !active || e.target.closest?.('input, textarea, select')) return;
