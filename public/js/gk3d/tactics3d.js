@@ -2009,6 +2009,9 @@
   }
   // 싸카매니저: 장면 (일반 작전판처럼) — scenes[j] = { 아이템id: { x, z, rot, pose, mirror, h } } 장면 j+2 에서 바뀐 것만
   const SPROPS = ["x", "z", "rot", "pose", "mirror", "h"];
+  // 공을 선수가 어떻게 받는지 (그 장면에만) — 안 누르면 그냥 그 자리로 · 잡기: 손에 붙음 · 쳐내기: 손에 맞고 튕겨 나감
+  const BALL_ACTS = ["catch", "punch"];
+  const ACT_KEYS = ["act", "pt", "by", "bo"]; // 장면마다 따로 (모든 장면에 같이 쓰지 않음)
   function cleanScenes(a) {
     if (!Array.isArray(a)) return [];
     return a.slice(0, 40).map((m) => {
@@ -2017,6 +2020,10 @@
         if (!p || typeof p !== "object") return;
         const q = {};
         SPROPS.forEach((k) => { if (p[k] !== undefined && (typeof p[k] === "number" || typeof p[k] === "string" || typeof p[k] === "boolean")) q[k] = p[k]; });
+        if (BALL_ACTS.includes(p.act)) q.act = p.act; // 공: 이 장면에서 잡기 · 쳐내기
+        if (BALL_ACTS.includes(p.act) && typeof p.by === "string" && p.by.length < 40) q.by = p.by; // 잡는 선수
+        if (q.by && Array.isArray(p.bo) && p.bo.length === 3 && p.bo.every((n) => typeof n === "number" && isFinite(n))) q.bo = p.bo.slice(); // 그 선수에서 공까지 (x, 높이, z)
+        if (p.act === "punch" && Array.isArray(p.pt) && p.pt.length === 2 && p.pt.every((n) => typeof n === "number" && isFinite(n))) q.pt = p.pt.slice(); // 쳐낸 공이 갈 곳
         if (Object.keys(q).length) o[id] = q;
       });
       return o;
@@ -2100,6 +2107,15 @@
     /* ----- 장면: 지금 고치는 장면 sc (0 = 장면 1 · 기본 판). sc > 0 이면 baseItems 가 기본 판, state.items 는 그 장면 모습 ----- */
     let sc = 0, baseItems = null;
     const pickP = (it) => { const o = {}; SPROPS.forEach((k) => { if (it[k] !== undefined) o[k] = it[k]; }); return o; };
+    // 잡기 · 쳐내기 (· 쳐낸 공이 갈 곳)는 그 장면에만
+    const setAct = (o, k, b) => {
+      ACT_KEYS.forEach((x) => delete o[x]);
+      const r = k === 0 ? b : (state.scenes[k - 1] || {})[b.id] || {};
+      if (r.act) o.act = r.act;
+      if (r.act && r.by) { o.by = r.by; if (r.bo) o.bo = r.bo.slice(); }
+      if (r.act === "punch" && r.pt) o.pt = r.pt.slice();
+      return o;
+    };
     function resolveAt(k, base) {
       const m = new Map(base.map((it) => [it.id, pickP(it)]));
       for (let j = 0; j < k && j < state.scenes.length; j++) Object.entries(state.scenes[j] || {}).forEach(([id, p]) => { if (m.has(id)) Object.assign(m.get(id), p); });
@@ -2116,13 +2132,16 @@
       const order = [];
       state.items.forEach((it) => {
         let b = baseItems.find((x) => x.id === it.id);
-        if (!b) { b = JSON.parse(JSON.stringify(it)); baseItems.push(b); } // 이 장면에서 새로 놓은 것 → 장면 1부터 이 자리에
+        if (!b) { b = JSON.parse(JSON.stringify(it)); ACT_KEYS.forEach((k) => delete b[k]); baseItems.push(b); } // 이 장면에서 새로 놓은 것 → 장면 1부터 이 자리에
         order.push(b);
         // 위치 · 자세 말고(번호 · 색 · 투명도 등)는 모든 장면에 같이
-        Object.keys(it).forEach((k) => { if (!SPROPS.includes(k) && k[0] !== "_") b[k] = it[k]; });
-        Object.keys(b).forEach((k) => { if (!SPROPS.includes(k) && !(k in it)) delete b[k]; });
+        Object.keys(it).forEach((k) => { if (!SPROPS.includes(k) && !ACT_KEYS.includes(k) && k[0] !== "_") b[k] = it[k]; });
+        Object.keys(b).forEach((k) => { if (!SPROPS.includes(k) && !ACT_KEYS.includes(k) && !(k in it)) delete b[k]; });
         const p = prev.get(it.id) || pickP(b), d = {};
         SPROPS.forEach((k) => { if (it[k] !== undefined && it[k] !== p[k]) d[k] = it[k]; });
+        if (BALL_ACTS.includes(it.act)) d.act = it.act;
+        if (it.act === "punch" && it.pt) d.pt = it.pt.slice();
+        if (BALL_ACTS.includes(it.act) && it.by) { d.by = it.by; if (it.bo) d.bo = it.bo.slice(); }
         if (Object.keys(d).length) ch[it.id] = d;
       });
       baseItems = order; // 앞 · 뒤 순서도 같이
@@ -2136,7 +2155,7 @@
       else {
         baseItems = base;
         const r = resolveAt(k, base);
-        state.items = base.map((b) => ({ ...JSON.parse(JSON.stringify(b)), ...r.get(b.id) }));
+        state.items = base.map((b) => setAct({ ...JSON.parse(JSON.stringify(b)), ...r.get(b.id) }, k, b));
       }
       sc = k;
       if (!keepSel) select(null);
@@ -2166,18 +2185,98 @@
       dirty();
     }
     function drawOver() {
+      if (!playing) syncHeld(down && down.drag && down.drag.it);
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       if (over.width !== Math.round(W * dpr)) { over.width = Math.round(W * dpr); over.height = Math.round(H * dpr); }
       og.setTransform(dpr, 0, 0, dpr, 0, 0);
       og.clearRect(0, 0, W, H);
       drawOverlay(og, proj, state, unit(), { sel: playing ? null : sel, draft: draft && draft.line, cam: camera, w: W, h: H, figScale: (ANGLES[state.angle] || {}).fig, rigOf, hide: playing && playing.hide, actors: playing ? playing.figs : [] });
       if (playing && playing.fx && playing.fx.length) drawSaveFx(og);
+      if (!playing) drawActTags(og);
       if (draft && draft.zone) {
         const pts = zonePts({ shape: zoneShape, a: draft.zone.a, b: draft.zone.b }).map(([x, z]) => proj(V3(x, 0.01, z)));
         og.beginPath(); pts.forEach(([x, y], k) => og[k ? "lineTo" : "moveTo"](x, y)); og.closePath();
         og.setLineDash([6, 5]); og.lineWidth = 2; og.strokeStyle = "#fff"; og.stroke(); og.setLineDash([]);
       }
       placeToolbar();
+    }
+    // 공을 선수 몸 위에 놓은 그대로 (화면에서 보이는 자리 그대로) · 깊이만 그 선수 바로 앞으로 → 선수에서 공까지 거리를 기억
+    function placeOnHolder(it, q) {
+      try {
+        const [sx, sy] = proj(V3(it.x, 0.11 + (it.h || 0), it.z));
+        ndc.set((sx / W) * 2 - 1, -(sy / H) * 2 + 1);
+        ray.setFromCamera(ndc, camera);
+        const o = ray.ray.origin, dir = ray.ray.direction, f = camera.getWorldDirection(V3());
+        const want = V3(q.x, 1, q.z).sub(o).dot(f) - 0.25, s0 = want / dir.dot(f);
+        const w = o.clone().add(dir.clone().multiplyScalar(s0));
+        if (!isFinite(w.x) || !isFinite(w.z)) throw 0;
+        it.x = r2(w.x); it.z = r2(w.z); it.h = r2(Math.max(0, w.y - 0.11));
+      } catch { /* 그대로 */ }
+      it.by = q.id; it.bo = [r2(it.x - q.x), it.h || 0, r2(it.z - q.z)];
+    }
+    // 공을 화면에서 어느 선수 몸 위에 놓았는지 (선수 그림 영역 안 · 없으면 화면에서 가까운 선수)
+    function holderOnScreen(ball) {
+      const [bx, by] = proj(V3(ball.x, 0.11 + (ball.h || 0), ball.z));
+      let best = null, bd = Infinity;
+      state.items.forEach((p) => {
+        if (!isPerson(p.kind)) return;
+        const bx4 = FIG_BOX.get(p);
+        const cx = bx4 ? (bx4[0] + bx4[2]) / 2 : proj(V3(p.x, 1, p.z))[0], cy = bx4 ? (bx4[1] + bx4[3]) / 2 : proj(V3(p.x, 1, p.z))[1];
+        const inside = bx4 && bx >= bx4[0] && bx <= bx4[2] && by >= bx4[1] && by <= bx4[3];
+        const d = Math.hypot(bx - cx, by - cy) - (inside ? 1e4 : 0);
+        if (d < bd) { bd = d; best = p; }
+      });
+      return best && bd < Math.max(60, unit() * 90) ? best : null;
+    }
+    // 잡기 · 쳐내기 공은 그 선수 손에 (선수를 옮기거나 자세를 바꿔도 따라감)
+    function syncHeld(skip) {
+      state.items.forEach((it) => {
+        if (it === skip || it.kind !== "ball" || !BALL_ACTS.includes(it.act) || !it.by) return;
+        const q = state.items.find((p) => p.id === it.by);
+        if (!q) { ACT_KEYS.forEach((k) => delete it[k]); return; }
+        if (!it.bo) return;
+        const x = r2(q.x + it.bo[0]), h = it.bo[1], z = r2(q.z + it.bo[2]);
+        if (it.x === x && it.z === z && it.h === h) return;
+        it.x = x; it.z = z; it.h = h;
+        const o = findObj(it.id); if (o) { o.position.set(x, 0, z); if (o.children[0]) o.children[0].position.y = 0.11 + h; }
+        needs = true;
+      });
+    }
+    // 쳐내기: 공에서 갈 곳까지 주황 화살표 · 끝에 끄는 손잡이
+    const punchEnds = (it) => [proj(V3(it.x, 0.11 + (it.h || 0), it.z)), proj(V3(it.pt[0], 0.02, it.pt[1]))];
+    function drawPunchArrow(g, it, u) {
+      const [[ax, ay], [bx, by]] = punchEnds(it);
+      const an = Math.atan2(by - ay, bx - ax), L = Math.hypot(bx - ax, by - ay), hd = Math.min(L * 0.4, u * 18 + 6);
+      g.save(); g.lineCap = "round";
+      g.strokeStyle = "rgba(0,0,0,0.35)"; g.lineWidth = u * 5 + 2;
+      g.beginPath(); g.moveTo(ax, ay); g.lineTo(bx - Math.cos(an) * hd * 0.6, by - Math.sin(an) * hd * 0.6); g.stroke();
+      g.strokeStyle = "#ff7a1a"; g.lineWidth = u * 3 + 1.5; g.setLineDash([u * 9 + 3, u * 6 + 2]);
+      g.beginPath(); g.moveTo(ax, ay); g.lineTo(bx - Math.cos(an) * hd * 0.6, by - Math.sin(an) * hd * 0.6); g.stroke(); g.setLineDash([]);
+      g.fillStyle = "#ff7a1a"; g.beginPath(); g.moveTo(bx, by);
+      g.lineTo(bx - Math.cos(an - 0.45) * hd, by - Math.sin(an - 0.45) * hd); g.lineTo(bx - Math.cos(an + 0.45) * hd, by - Math.sin(an + 0.45) * hd); g.closePath(); g.fill();
+      g.fillStyle = "#fff"; g.strokeStyle = "#ff7a1a"; g.lineWidth = 2.5; // 끄는 손잡이
+      g.beginPath(); g.arc(bx, by, Math.max(7, u * 9), 0, Math.PI * 2); g.fill(); g.stroke();
+      g.restore();
+    }
+    function hitPunchHandle(px, py) {
+      const r = Math.max(18, unit() * 22);
+      return state.items.find((it) => it.kind === "ball" && it.act === "punch" && it.pt && Math.hypot(punchEnds(it)[1][0] - px, punchEnds(it)[1][1] - py) < r) || null;
+    }
+    // 잡기 · 쳐내기를 누른 공: 공 위에 작은 글자 (고칠 때만)
+    function drawActTags(g) {
+      const u = unit();
+      state.items.forEach((it) => {
+        if (it.kind !== "ball" || !BALL_ACTS.includes(it.act)) return;
+        if (it.act === "punch" && it.pt) { drawPunchArrow(g, it, u); return; }
+        const [cx, cy] = proj(V3(it.x, 0.3 + (it.h || 0), it.z));
+        const t = it.act === "catch" ? "잡기" : "쳐내기", fs = Math.max(11, u * 16);
+        g.save(); g.font = `700 ${fs}px Pretendard, system-ui, sans-serif`;
+        const w = g.measureText(t).width + fs * 0.9, hh = fs * 1.5, x = cx - w / 2, y = cy - hh - u * 6;
+        g.fillStyle = it.act === "catch" ? "rgba(255,255,255,0.92)" : "rgba(255,122,26,0.95)";
+        g.beginPath(); g.roundRect ? g.roundRect(x, y, w, hh, hh / 2) : g.rect(x, y, w, hh); g.fill();
+        g.fillStyle = it.act === "catch" ? "#111" : "#fff"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(t, cx, y + hh / 2);
+        g.restore();
+      });
     }
     function resize() {
       const w = stage.clientWidth, h = stage.clientHeight;
@@ -2352,7 +2451,9 @@
         const inp = ftb.querySelector("[data-f='label']"); if (inp) { inp.focus(); inp.select(); }
         return;
       }
-      // 선택 모드: 번호·텍스트 → 선 손잡이 → 선수·도구 → 선·영역
+      // 선택 모드: 쳐내기 화살표 끝 → 번호·텍스트 → 선 손잡이 → 선수·도구 → 선·영역
+      const pa = hitPunchHandle(px, py);
+      if (pa) { select({ t: "item", it: pa }); down.punch = pa; return; }
       const ho = hitOverlay(px, py);
       if (ho && ho.t === "handle") { down.handle = ho.k; return; }
       if (ho) { select(ho); down.drag = ho; return; }
@@ -2377,6 +2478,7 @@
       if (draft && draft.zone) { draft.zone.b = g; overNeeds = true; return; }
       if (down.snap) { pushUndo(down.snap); down.snap = null; }
       const dx = g[0] - down.g[0], dz = g[1] - down.g[1];
+      if (down.punch) { down.punch.pt = g; overNeeds = true; return; }
       if (down.handle) {
         if (down.handle[0] === "z") { state.zones[sel.i][down.handle[1]] = g; overNeeds = true; return; }
         const l = state.lines[sel.i];
@@ -2426,6 +2528,11 @@
           setMode("select");
         }
         overNeeds = true; return;
+      }
+      if (d.moved && d.drag && d.drag.t === "item" && d.drag.it.kind === "ball" && d.drag.it.act) {
+        const it = d.drag.it, q = holderOnScreen(it);
+        if (q) placeOnHolder(it, q); else ACT_KEYS.forEach((k) => delete it[k]); // 몸 밖으로 빼면 잡기 · 쳐내기 끔
+        overNeeds = true;
       }
       if (d.moved) renderToolbar();
     };
@@ -2537,6 +2644,7 @@
       if (sel.t === "item") {
         const it = sel.it, person = isPerson(it.kind);
         html += `<span class="ftb-name">${KIND_NAME[it.kind]}${it.step ? ` · 순서 ${it.step}` : ""}</span>`;
+        if (it.kind === "ball") html += B("act", "잡기", "이 장면에서 가장 가까운 선수가 잡음 (다시 누르면 끔)", `data-v="catch" class="${it.act === "catch" ? "on" : ""}"`) + B("act", "쳐내기", "이 장면에서 가장 가까운 선수 손에 맞고 튕김 (다시 누르면 끔)", `data-v="punch" class="${it.act === "punch" ? "on" : ""}"`);
         if (canRotate(it.kind)) html += B("rotL", "⟲", "왼쪽으로 돌리기") + B("rotR", "⟳", "오른쪽으로 돌리기");
         if (person) html += B("mirror", "⇋", "좌우 반전") + B("kit", "색", "유니폼 색 바꾸기 (상의 · 반바지 · 양말)", `class="${kitOpen === (it.pid || it.id) ? "on" : ""}"`);
         html += B("front", "⤒ 앞으로", "겹칠 때 맨 앞으로") + B("back", "⤓ 뒤로", "겹칠 때 맨 뒤로");
@@ -2633,6 +2741,20 @@
         }
         else if (a === "op") update(it, { op: it.op == null || it.op > 0.8 ? 0.45 : it.op > 0.3 ? 0.2 : 1 });
         else if (a === "ballH") update(it, { h: it.h > 0.3 ? 0 : 1.6 });
+        else if (a === "act") {
+          delete it.pt;
+          if (it.act === v) { ACT_KEYS.forEach((k) => delete it[k]); overNeeds = true; renderToolbar(); }
+          else {
+            it.act = v;
+            // 화면에서 공을 올려 둔 선수 → 그 선수 손에 붙음 (없으면 놓은 자리 그대로)
+            const hq = holderOnScreen(it);
+            if (hq) placeOnHolder(it, hq);
+            else { delete it.by; delete it.bo; }
+            // 쳐내기: 옆 · 바깥쪽으로 화살표 (끝을 끌어서 갈 곳을 정함)
+            if (v === "punch") it.pt = clampXZ(it.x + (it.x >= 0 ? 1 : -1) * 5, it.z + 4.5);
+            update(it, {});
+          }
+        }
         else if (a === "unseq") update(it, { step: undefined, op: 1 });
       } else if (sel.t === "line") {
         const l = state.lines[sel.i];
@@ -2810,7 +2932,7 @@
       const groups = new Map();
       base.forEach((b) => {
         if (!canSequence(b.kind)) return;
-        const keys = res.map((r, k) => ({ ...b, ...r.get(b.id), step: k + 1 }));
+        const keys = res.map((r, k) => setAct({ ...b, ...r.get(b.id), step: k + 1 }, k, b));
         if ((allBalls && b.kind === "ball") || keys.some((x) => SPROPS.some((p) => x[p] !== keys[0][p]))) groups.set(b.id, keys);
       });
       return groups;
@@ -2825,7 +2947,7 @@
         const prev = steps[i - 1];
         let need = 0;
         groups.forEach((g) => { for (let j = 0; j < g.length - 1; j++) { const a = g[j], b = g[j + 1]; if (a.step <= prev && b.step >= st) need = Math.max(need, natTime(a, b) / Math.max(1, steps.filter((x) => x > a.step && x <= b.step).length)); } });
-        auto[st] = Math.round(Math.max(0.4, need || 0.8) * 10) / 10;
+        auto[st] = Math.round(Math.max(0.4, need || (st % 1 ? 0.45 : 0.8)) * 10) / 10; // 반 칸(잡은 뒤 멈춤)은 짧게
         dur[st] = durOf(st) != null ? durOf(st) : auto[st];
         T += dur[st]; at[st] = T;
       });
@@ -2833,43 +2955,85 @@
     }
     // 손 높이 (자세마다) — 잡은 공은 이 높이에
     const HAND_H = { set: 0.95, set_low: 0.6, set_high: 1.2, sidestep: 0.9, run: 1.0, catch_high: 2.15, catch_mid: 1.15, catch_low: 0.3, jump: 2.4, punch: 2.3, dive_low: 0.3, dive_mid: 0.75, dive_high: 1.5, onevone: 0.35, kblock: 0.4, spread: 0.7, gkpass: 0.2, kick: 0.2, roll: 0.25, throw: 2.0 };
-    // 장면(순서)마다 공이 누구 손에 있는지: 선수 1.1m 안에 놓으면 그 선수가 잡은 것
+    // 장면(순서)마다 공이 누구 손에 있는지: [잡기]를 누른 장면에서 가장 가까운 선수가 잡음 · [쳐내기]는 손에 맞고 튕김
     function ballHolds(groups) {
       const persons = [...groups.values()].filter((g) => isPerson(g[0].kind));
       const used = new Set([...groups.values()].flat().map((k) => k.id));
       const series = [...persons.map((keys) => ({ keys })), ...state.items.filter((i) => isPerson(i.kind) && !used.has(i.id) && !i.step).map((i) => ({ keys: [{ ...i, step: -1e9 }] }))];
       const posAt = (keys, st) => { let k = keys[0]; for (const x of keys) if (x.step <= st) k = x; return k; };
-      const out = new Map();
+      const out = new Map(), slots = new Set();
       [...groups.entries()].forEach(([key, g]) => {
         if (g[0].kind !== "ball") return;
-        const ng = g.map((k) => ({ ...k })), at = {};
+        const ng = g.map((k) => ({ ...k })), at = {}, punch = {};
+        const extra = [];
         let any = false;
         ng.forEach((k, i) => {
           // 잡은 공을 다음 장면에서 안 옮겼으면 계속 들고 있음 (선수만 옮겨도 공이 따라감)
           const pk = i > 0 ? ng[i - 1] : null, ph = pk && at[pk.step], og = g[i - 1];
-          if (ph && og && g[i].x === og.x && g[i].z === og.z) {
+          if (!k.act && ph && og && g[i].x === og.x && g[i].z === og.z) {
             const q = posAt(ph.ps.keys, k.step);
-            // 다이빙 중이면 잡은 자리 그대로 · 일어서면 가슴 앞으로
-            const off = DIVES.has(q.pose) ? ph.off : [r2(Math.sin(q.rot || 0) * 0.3), r2(Math.cos(q.rot || 0) * 0.3)];
-            at[k.step] = { ps: ph.ps, off }; k.x = r2(q.x + off[0]); k.z = r2(q.z + off[1]); k.h = HAND_H[q.pose] ?? 1; any = true;
+            // 자세가 같으면 놓은 자리 그대로 따라감 · 일어서는 등 자세가 바뀌면 가슴 앞으로
+            const same = ph.pose && q.pose === ph.pose;
+            const off = same ? ph.off : [r2(Math.sin(q.rot || 0) * 0.3), r2(Math.cos(q.rot || 0) * 0.3)];
+            const hh = same ? ph.h : HAND_H[q.pose] ?? 1;
+            at[k.step] = { ps: ph.ps, off, pose: q.pose, h: hh }; k.x = r2(q.x + off[0]); k.z = r2(q.z + off[1]); k.h = hh; any = true;
             return;
           }
-          let best = null, bd = 1.6; // 선수 1.6m 안 (앞에 놓아도 잡은 것으로)
-          series.forEach((ps) => { const q = posAt(ps.keys, k.step); const d = Math.hypot(k.x - q.x, k.z - q.z); if (d < bd) { bd = d; best = { ps, off: [k.x - q.x, k.z - q.z] }; } });
-          if (best) { at[k.step] = best; k.h = HAND_H[posAt(best.ps.keys, k.step).pose] ?? 1; any = true; }
+          if (!BALL_ACTS.includes(k.act)) return; // 안 누르면 선수 옆이어도 그냥 그 자리로
+          let best = null;
+          const own = k.by && series.find((ps) => ps.keys.some((x) => x.id === k.by)); // 공을 올려 둔 선수
+          if (own) {
+            const q = posAt(own.keys, k.step), bo = k.bo || [k.x - q.x, k.h || 0, k.z - q.z];
+            k.x = r2(q.x + bo[0]); k.z = r2(q.z + bo[2]); k.h = bo[1]; // 몸 위에 놓은 그 자리
+            best = { ps: own, off: [bo[0], bo[2]], pose: q.pose, h: bo[1] };
+          } else {
+            let bd = 4; // 예전 판: 가장 가까운 선수 (4m 안)
+            series.forEach((ps) => { const q = posAt(ps.keys, k.step); const d = Math.hypot(k.x - q.x, k.z - q.z); if (d < bd) { bd = d; best = { ps, off: [k.x - q.x, k.z - q.z] }; } });
+            if (!best) return;
+            k.h = HAND_H[posAt(best.ps.keys, k.step).pose] ?? 1;
+          }
+          any = true;
+          if (k.act !== "punch") {
+            at[k.step] = best;
+            // 잡은 순간 잠깐 멈춤 (놓은 자리에서 잡은 게 보이게) — 그 뒤에 다음 장면
+            if (i < g.length - 1) { extra.push({ ...k, step: k.step + 0.5 }); at[k.step + 0.5] = best; slots.add(k.step + 0.5); }
+            return;
+          }
+          punch[k.step] = true;
+          // 쳐낸 공: 손에 맞은 뒤 화살표 끝까지 날아감 — 그 사이(반 칸)에는 다음 장면으로 안 넘어감
+          if (!k.pt) return;
+          for (let j = i + 1; j < g.length && g[j].x === g[i].x && g[j].z === g[i].z; j++) Object.assign(ng[j], { x: k.pt[0], z: k.pt[1], h: 0 });
+          extra.push({ ...k, act: undefined, pt: undefined, x: k.pt[0], z: k.pt[1], h: 0, step: k.step + 0.5 });
+          slots.add(k.step + 0.5);
         });
+        if (extra.length) { ng.push(...extra); ng.sort((a, b) => a.step - b.step); }
         // 안 움직이는 공은 움직이는 선수 손에 있을 때만
         const moves = ng.some((k) => SPROPS.some((q) => k[q] !== ng[0][q]));
         if (!moves && !(any && Object.values(at).some((b) => b.ps.keys.length > 1))) { groups.delete(key); return; }
         groups.set(key, ng);
-        if (any) out.set(ng, { at, series });
+        if (any) out.set(ng, { at, series, punch });
       });
+      // 쳐낸 공이 날아가는 동안 다른 선수 · 공은 그 자리에서 기다림
+      slots.forEach((st) => groups.forEach((g, key) => {
+        if (g.some((k) => k.step === st)) return;
+        let i = -1; g.forEach((k, j) => { if (k.step < st) i = j; });
+        if (i < 0 || i === g.length - 1) return;
+        const c = { ...g[i], step: st }; delete c.act; delete c.pt;
+        const ng = [...g.slice(0, i + 1), c, ...g.slice(i + 1)];
+        groups.set(key, ng);
+        series.forEach((ps) => { if (ps.keys === g) ps.keys = ng; }); // 잡은 선수 위치를 새 순서로 따라가게
+        if (out.has(g)) { out.set(ng, out.get(g)); out.delete(g); }
+      }));
       return out;
+    }
+    // 재생할 모습 (공 잡기 · 쳐내기까지 넣은 것)
+    function playGroups() {
+      const groups = sceneMode() ? sceneGroups(true) : seqGroups();
+      return { groups, holds: ballHolds(groups) };
     }
     function play() {
       if (playing) { stop(); return true; }
-      const groups = sceneMode() ? sceneGroups(true) : seqGroups();
-      const holds = ballHolds(groups); // 선수 손에 붙은 공 (선방 · 캐칭)
+      const { groups, holds } = playGroups(); // 선수 손에 붙은 공 (선방 · 캐칭) · 쳐낸 공
       if (![...groups.values()].some((g) => g.length > 1 && (g[0].kind !== "ball" || !g.every((k) => SPROPS.every((q) => k[q] === g[0][q])) || holds.has(g)))) return false;
       select(null);
       const hidden = new Set(state.items.filter((i) => groups.has(sceneMode() ? i.id : i.pid || i.id)).map((i) => i.id));
@@ -2898,6 +3062,7 @@
         a.keys.forEach((k, i) => {
           const H = h.at[k.step], P = i > 0 ? h.at[a.keys[i - 1].step] : null;
           if (H && i > 0 && !(P && P.ps === H.ps)) fx.push({ t: tl.at[k.step], x: k.x, z: k.z, h: k.h || 0 });
+          if (h.punch[k.step] && i > 0) fx.push({ t: tl.at[k.step], x: k.x, z: k.z, h: k.h || 0, punch: true });
         });
       });
       actors.sort((a, b) => (a.obj ? 1 : 0) - (b.obj ? 1 : 0)); // 선수 먼저 움직이고 공이 따라감
@@ -2913,6 +3078,15 @@
         const dt = e - x.t; if (dt < 0 || dt > 0.5) return;
         const [cx, cy] = proj(V3(x.x, 0.11 + x.h, x.z)), k = dt / 0.5, a = 1 - k;
         g.save();
+        if (x.punch) {
+          // 쳐내기: 주황 빛살이 길게 튀고 작은 고리 (맞고 튕기는 느낌)
+          if (dt < 0.1) { g.globalAlpha = (1 - dt / 0.1) * 0.6; g.fillStyle = "#fff"; g.beginPath(); g.arc(cx, cy, u * 13, 0, Math.PI * 2); g.fill(); }
+          g.globalAlpha = a; g.strokeStyle = "#ff7a1a"; g.lineWidth = u * 2.6;
+          for (let i = 0; i < 10; i++) { const an = (i / 10) * Math.PI * 2, r0 = u * (8 + 30 * k), r1 = r0 + u * (22 * a + 6); g.beginPath(); g.moveTo(cx + Math.cos(an) * r0, cy + Math.sin(an) * r0); g.lineTo(cx + Math.cos(an) * r1, cy + Math.sin(an) * r1); g.stroke(); }
+          g.strokeStyle = "#fff"; g.lineWidth = u * 2 * a + u * 0.5;
+          g.beginPath(); g.arc(cx, cy, u * (8 + 34 * k), 0, Math.PI * 2); g.stroke();
+          g.restore(); return;
+        }
         if (dt < 0.12) { g.globalAlpha = (1 - dt / 0.12) * 0.55; g.fillStyle = "#fff"; g.beginPath(); g.arc(cx, cy, u * 16, 0, Math.PI * 2); g.fill(); }
         g.globalAlpha = a; g.strokeStyle = "#fff"; g.lineWidth = u * 3 * a + u;
         g.beginPath(); g.arc(cx, cy, u * (10 + 70 * k), 0, Math.PI * 2); g.stroke();
@@ -3016,7 +3190,8 @@
     function renderSteps(force) {
       const scn = sceneMode();
       const tl = scn ? timeline() : timeline(seqGroups());
-      const sig = JSON.stringify([scn, sc, state.scenes.length, tl.steps, tl.dur, tl.auto, state.sceneDur, !!playing]);
+      try { tl.total = timeline(playGroups().groups).total; } catch { /* 그대로 */ } // 쳐낸 공이 날아가는 시간까지
+      const sig = JSON.stringify([scn, sc, state.scenes.length, tl.steps, tl.dur, tl.auto, tl.total, state.sceneDur, !!playing]);
       if (!force && sig === stepSig) return;
       stepSig = sig;
       stepBar.hidden = false;
@@ -3129,6 +3304,11 @@
       escape() { if (mode !== "select") setMode("select"); else select(null); },
       refresh() { resize(); },
       hasSelection: () => !!sel,
+      _fx: () => (playing ? playing.fx.map((f) => (f.punch ? "punch" : "catch")) : null), // 시험용
+      _sel: (id) => { const it = state.items.find((i) => i.id === id); if (it) select({ t: "item", it }); }, // 시험용
+      _scene: (k) => goScene(k), // 시험용
+      _scr: (id) => { const it = state.items.find((i) => i.id === id); const r = stage.getBoundingClientRect(); if (!it) return null; const b = FIG_BOX.get(it); const [x, y] = proj(V3(it.x, 0.11 + (it.h || 0), it.z)); return { x: r.left + x, y: r.top + y, box: b ? [r.left + b[0], r.top + b[1], r.left + b[2], r.top + b[3]] : null }; }, // 시험용
+      _pos: () => (playing ? playing.actors.map((a) => (a.fig ? ["p", r2(a.fig.it.x), r2(a.fig.it.z)] : ["b", r2(a.obj.position.x), r2(a.obj.position.z)])) : null), // 시험용
       isEmpty: () => !state.items.length && !state.lines.length && !state.marks.length && !state.zones.length,
     };
   }
