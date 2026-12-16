@@ -19,6 +19,13 @@
   const V3 = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z);
   const FOV = 34;
   const ASPECT = 16 / 10; // 보드 비율 고정 (어떤 화면에서도 같은 구도)
+  // 화면 비율이 바뀌어도(아이패드 돌리기 · 크게 보기 · 세로 화면) 16:10 구도가 늘 다 보이게:
+  // 더 넓은 화면은 옆이 더 보이고, 더 좁은(세로) 화면은 위아래가 더 보임 — 선수가 잘리거나 확대되지 않음
+  function fitCam(cam, a) {
+    cam.aspect = a;
+    cam.fov = a >= ASPECT ? FOV : (2 * Math.atan(Math.tan((FOV * Math.PI) / 360) * (ASPECT / a)) * 180) / Math.PI;
+    cam.updateProjectionMatrix();
+  }
   const r2 = (n) => Math.round(n * 100) / 100;
   const uid = () => Math.random().toString(36).slice(2, 9);
 
@@ -1922,7 +1929,7 @@
     const world = createWorld(s.turf);
     ITEM_SCALE = (ANGLES[s.angle] || {}).fig || 1;
     const cam = makeCamera(s.angle);
-    cam.aspect = w / h; cam.updateProjectionMatrix();
+    fitCam(cam, w / h);
     const r = offRenderer(w, h);
     r.render(world.scene, cam);
     const c = document.createElement("canvas"); c.width = w; c.height = h;
@@ -2283,7 +2290,7 @@
       if (!w || !h) return false;
       W = w; H = h;
       renderer.setSize(W, H, false);
-      camera.aspect = W / H; camera.updateProjectionMatrix();
+      fitCam(camera, W / H);
       dirty();
       return true;
     }
@@ -3272,7 +3279,7 @@
       state = normalize(JSON.parse(JSON.stringify(s)));
       sc = 0; baseItems = null;
       const sc0 = s && s._sc > 0 ? Math.min(state.scenes.length, s._sc | 0) : 0; // 되돌리기: 고치던 장면 그대로
-      camera = makeCamera(state.angle); camera.aspect = W / H; camera.updateProjectionMatrix();
+      camera = makeCamera(state.angle); fitCam(camera, W / H);
       world.setTurf(state.turf);
       nextNum = Math.max(0, ...state.marks.filter((m) => m.kind === "num").map((m) => m.n)) + 1;
       select(null);
@@ -3291,7 +3298,7 @@
       setAngle(a) {
         if (!ANGLES[a]) return;
         pushUndo(); state.angle = a;
-        camera = makeCamera(a); camera.aspect = W / H; camera.updateProjectionMatrix();
+        camera = makeCamera(a); fitCam(camera, W / H);
         rebuildAll(); renderToolbar();
       },
       setTurf(t) { if (!TURF_STYLE[t]) return; pushUndo(); state.turf = t; world.setTurf(t); dirty(); },
