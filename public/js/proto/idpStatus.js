@@ -111,7 +111,7 @@ export async function playerIdpCta(box) {
     const d = p.deadline; const dl = `${d.getMonth() + 1}/${d.getDate()}`;
     box.innerHTML = `<a class="dcta todo idp-cta" href="#/idp"><div><span class="eyebrow">THIS MONTH</span>
       <strong>${curTodo ? `${esc(I.ymLabel(p.ym))} 자기평가를 ${p.st === 'draft' ? '쓰는 중이에요 — 아직 안 냈어요' : '아직 안 썼어요'}` : `${esc(I.ymLabel(p.grace.ym))} 자기평가를 아직 안 냈어요`}</strong>
-      <small>${curTodo ? `매달 1일부터 써요 · 마감 ${dl}${p.dday != null ? ` (${p.late ? '마감 지남' : String(p.dday).startsWith('D') ? p.dday : `D-${p.dday}`})` : ''} · 다 내면 코치님이 확정해 줘요` : `${I.GRACE_DAY}일까지 마저 낼 수 있어요`}</small></div>
+      <small>${curTodo ? `매달 1일부터 써요 · 마감 ${dl}${p.dday != null ? ` (${p.late ? '마감 지남' : String(p.dday).startsWith('D') ? p.dday : `D-${p.dday}`})` : ''} · 다 내면 ${state.team?.kind === 'personal' ? '보호자님이' : '코치님이'} 확정해 줘요` : `${I.GRACE_DAY}일까지 마저 낼 수 있어요`}</small></div>
       <em>${p.st === 'draft' ? '이어서 쓰기' : '자기평가 하기'} →</em></a>`;
   } catch { box.innerHTML = ''; }
 }
