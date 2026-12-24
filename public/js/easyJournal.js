@@ -263,7 +263,7 @@ export function mountEasy(el, form, o) {
     }
   }, { signal: ac.signal });
   // 다쳤다고 고르면 자각도 장이 빠지고, 안 뛰었다고 고르면 뛴 시간 · 골 · 평점 장이 빠짐 → 목록 새로
-  form.querySelectorAll('[name=hurt], [name=m_played], [name=injury]').forEach((r) => r.addEventListener('change', () => { if (el.classList.contains('ez')) { const id = steps[i]?.id; steps = build(); setTimeout(() => show(Math.max(0, build().findIndex((s) => s.id === id))), 0); } }));
+  form.querySelectorAll('[name=hurt], [name=hurtTrained], [name=m_played], [name=injury]').forEach((r) => r.addEventListener('change', () => { if (el.classList.contains('ez')) { const id = steps[i]?.id; steps = build(); setTimeout(() => show(Math.max(0, build().findIndex((s) => s.id === id))), 0); } }));
 
   // 작은 그림을 누르면: 바로 화면 가득 그리기 (작은 화면에서 잘못 그리지 않게)
   form.addEventListener('pointerdown', (e) => {

@@ -21,22 +21,48 @@ export const compActive = (t) => t?.comp === true && (!t.compUntil || t.compUnti
 // 체험 모드에서 주소 끝에 ?expired=1 → '이용기간이 끝난 팀'으로 미리 보기 (실제 사이트엔 영향 없음)
 export const previewExpired = () => !!auth.demo && /[?&]expired=1/.test(location.search);
 // 지금 결제 없이 모두 무료인지 (미리 보기 중엔 아님)
-export const freeMode = () => FREE_MODE && !previewExpired();
+export const previewTrial = () => !!auth.demo && /[?&]trial=1/.test(location.search); // 체험 모드: 무료 체험 중 화면 미리 보기
+export const freeMode = () => FREE_MODE && !previewExpired() && !previewTrial();
 const ms = (v) => (v?.toMillis ? v.toMillis() : v?.seconds ? v.seconds * 1000 : v ? +new Date(v) : 0);
 // 이 팀이 지금 무엇으로 쓰는지 · 언제까지 (until: 밀리초, 평생이면 Infinity)
 //  paid 결제 · comp 운영자 무료 제공 · trial 새 팀 무료 체험 · free 유료 전환 전에 만든 팀 · none 결제 필요
 export function teamPlan(t = state.team) {
   if (!t) return { kind: 'none', until: 0 };
   if (previewExpired()) return { kind: 'none', until: Date.now() - 3 * 864e5, plan: 'rising' };
+  if (previewTrial()) return { kind: 'trial', until: Date.now() + 10 * 864e5 };
   const now = Date.now();
   const paid = ms(t.paidUntil);
   if (paid > now) return { kind: 'paid', until: paid, plan: t.plan || '', cycle: t.planCycle || '' };
   if (compActive(t)) return { kind: 'comp', until: t.compUntil ? ms(t.compUntil) : Infinity, plan: t.compPlan || '' }; // compPlan: 운영자가 고른 요금제 (그 인원으로 무료)
   if (freeMode()) return { kind: 'free', until: Infinity }; // 베타: 모든 팀 무료
   if (t.free === true) { const u = +new Date(FREE_UNTIL); if (u > now) return { kind: 'free', until: u }; }
-  if (t.trial === true) { const u = ms(t.createdAt) + TRIAL_DAYS * 864e5; if (u > now || !t.createdAt) return { kind: 'trial', until: t.createdAt ? u : now + TRIAL_DAYS * 864e5 }; }
+  if (t.trial === true) { const u = trialEnd(t); if (u > now || !t.createdAt) return { kind: 'trial', until: t.createdAt ? u : now + TRIAL_DAYS * 864e5 }; }
   return { kind: 'none', until: paid || 0, plan: t.plan || '' };
 }
+// 남은 날 (달력 기준 · 모든 화면 같은 계산): 마지막 날이 오늘이면 0, 내일이면 1 … · 지났으면 음수
+export function leftDays(until) {
+  if (!Number.isFinite(until)) return Infinity;
+  return Math.round((kstDayStart(until - 1) - kstDayStart(Date.now())) / 864e5);
+}
+export const leftText = (until) => { const n = leftDays(until); return n === Infinity ? '평생' : n < 0 ? '끝남' : n === 0 ? '오늘까지' : `${n}일 남음`; };
+// 지금 결제하면 이용기간이 시작되는 때 — 남은 결제 기간 · 무료 기간(1/7까지) · 체험 뒤에 이어서 (api/pay.py 와 같게)
+// 한국 시간 기준 날짜 계산 (기기 시간대가 달라도 같게) — api/pay.py _start_of_day · _add_months 와 같은 계산
+const KST = 9 * 3600e3;
+export const kstDayStart = (x) => { const d = new Date(x + KST); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()) - KST; };
+export function addMonthsKst(x, months) {
+  const d = new Date(x + KST); const y = d.getUTCFullYear(); const m0 = d.getUTCMonth() + months; const day = d.getUTCDate();
+  const last = new Date(Date.UTC(y, m0 + 1, 0)).getUTCDate();
+  return day > last ? Date.UTC(y, m0, last) - KST + 864e5 : Date.UTC(y, m0, day) - KST;
+}
+const trialEnd = (t) => kstDayStart(ms(t.createdAt)) + TRIAL_DAYS * 864e5; // 만든 날 포함 14일 (그 다음 날 0시에 끝)
+export function payStart(t = state.team) {
+  const now = Date.now(); let b = Math.max(now, ms(t?.paidUntil));
+  if (t?.free === true && now < +new Date(FREE_UNTIL)) b = Math.max(b, +new Date(FREE_UNTIL));
+  if (t?.trial === true && t.createdAt) b = Math.max(b, trialEnd(t));
+  return b <= now ? kstDayStart(now) : kstDayStart(b - 1) + 864e5; // 오늘부터 · 또는 남은 기간이 끝난 다음 날 0시부터
+}
+// 결제하면 이용기간 [시작, 끝) — 끝은 그 다음 날 0시 (화면엔 끝 - 1 의 날짜까지로)
+export const payPeriod = (t, months) => { const a = payStart(t); return [a, addMonthsKst(a, months)]; };
 // 요금제 인원 (승인된 팀원 기준) — 결제한 팀만 제한 · 베타 무료 · 체험 · 운영자 무료 제공은 제한 없음
 // 공간 종류: 팀(기본) · 지도자 계정(gaffer · 지도자 혼자, 가퍼 요금제) · 개인 계정(personal · 보호자 1 + 선수 1)
 // 지도자 계정 · 개인은 팀 검색 · 팀 대화 목록에 안 나옴 (만들 때 hidden). 속 구조는 팀과 같음 (규칙 · 결제 그대로)

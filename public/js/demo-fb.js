@@ -436,6 +436,22 @@ if (QS.get('sub')) {
   seed('subs/T1', { uid: U, plan: 'pro', price: 44900, status: QS.get('sub'), card: '신한카드 · 1234', nextAt: QS.get('sub') === 'on' ? Timestamp.fromMillis(nx) : null, note: QS.get('sub') === 'failed' ? '잔액 부족' : '', startedAt: Timestamp.fromMillis(Date.now() - 28 * 864e5) });
 }
 if (QS.get('space') === 'gaffer') Object.assign(store.get('teams/T1'), { kind: 'gaffer', hidden: true, name: '김코치 지도자 계정', category: '지도자 계정' });
+// 지도자 계정 > 내 선수 예시 (계정 없는 레슨 선수 5명 · 레슨 노트)
+if (QS.get('space') === 'gaffer' && !store.has('teams/T1/roster/r1')) {
+  const D = (n) => { const d = new Date(); d.setDate(d.getDate() - n); return ymd(d); };
+  [['r1', '김민준', '2014', 'ST', 'OO초 축구부', '화요일반', '왼발 슈팅 약함 · 보호자 010-0000-0000'], ['r2', '이서준', '2014', 'CM', 'OO초 축구부', '화요일반', ''],
+   ['r3', '박도윤', '2013', 'GK', 'FC 블루 U12', '1:1', '다이빙 때 무릎 착지 주의'], ['r4', '최하준', '2015', 'LW', '', '목요일반', ''], ['r5', '정우진', '2013', 'CB', 'FC 블루 U12', '목요일반', '']]
+    .forEach(([id, name, birth, pos, club, group, memo]) => seed(`teams/T1/roster/${id}`, { name, birth, pos, club, group, memo, notes: 0, lastNote: '', createdAt: now() }));
+  const N = [['r1', 1, 4, '1:1 돌파 · 약한 발(왼발) 슈팅 30개', '첫 터치를 앞으로 밀어 놓는 게 좋아졌어요', '왼발 슈팅 때 디딤발이 공에서 너무 멀어요', '왼발 인사이드 패스 벽치기 하루 100개'],
+    ['r1', 8, 3, '스텝 사다리 · 1:1 돌파', '방향 전환 속도가 빨라짐', '돌파 뒤 고개를 안 들어요', '돌파 뒤 고개 들고 패스 길 보기'],
+    ['r1', 15, 5, '슈팅 마무리 · 크로스 받아 넣기', '니어 포스트 침투 타이밍 좋음', '', '왼발 슈팅 디딤발 위치'],
+    ['r2', 1, 3, '론도 4대2 · 몸 방향 열고 받기', '받기 전 어깨 너머 보기가 늘었어요', '압박 오면 뒤로만 돌아요', '반대발로 받아 앞으로 돌기'],
+    ['r3', 3, 4, '세이브 기본자세 · 낮은 공 다이빙', '준비 자세가 낮아지고 반응이 빨라짐', '다이빙 뒤 무릎으로 먼저 떨어져요', '옆으로 눕는 착지 연습 매일 10번'],
+    ['r4', 20, 2, '드리블 코스 · 1:1', '', '오늘은 많이 피곤해 보였어요', '다음엔 가볍게 시작']];
+  N.forEach(([pid, ago, cond, train, good, fix, next], i) => seed(`teams/T1/rnotes/n${i}`, { pid, date: D(ago), cond, train, good, fix, next, pad: null, createdAt: now() }));
+  const last = {}; N.forEach(([pid, ago]) => { (last[pid] ||= []).push(D(ago)); });
+  Object.entries(last).forEach(([pid, ds]) => Object.assign(store.get(`teams/T1/roster/${pid}`), { notes: ds.length, lastNote: ds.sort().reverse()[0] }));
+}
 const FRESH = QS.has('new');
 // 데모 계정: 이메일 · 비밀번호 · 인증 여부를 이 브라우저에 기억 (새로고침해도 유지)
 // 김코치 c@x.com / coach123 · 박선수(선수) p@x.com / player123

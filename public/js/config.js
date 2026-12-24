@@ -19,7 +19,7 @@ export const PAY_TEST = false; // 2026-11-19 KG이니시스 카드사 심사 완
 // ③ 요금제 — api/pay.py 의 PLANS 와 반드시 같은 값이어야 합니다 (서버가 금액을 다시 확인)
 //    인원은 '승인된' 팀원 기준. 연 이용권 = 10개월 값으로 12개월 (365일)
 export const PLANS = [
-  { id: 'gaffer', name: '가퍼', sub: '지도자 1인', players: 0, coaches: 1, month: 14900, list: 21900, note: '선수 없이 지도자 혼자 — 작전판 · 훈련 프로그램 · 영상룸(선수 영상 · 경기 영상) · 게임모델 · 미팅룸 · 기록실 · 분석실' },
+  { id: 'gaffer', name: '가퍼', sub: '지도자 1인', players: 0, coaches: 1, month: 14900, list: 21900, note: '선수 없이 지도자 혼자 — 내 선수(이름만 넣어 20명 · 선수 노트 · 선수 리포트) · 작전판 · 훈련 프로그램 · 영상룸(선수 영상 · 경기 영상) · 게임모델 · 미팅룸 · 기록실 · 분석실' },
   { id: 'grassroots', name: '그래스루츠', sub: '레슨 · 소그룹', players: 10, coaches: 1, month: 19900, list: 28900 },
   { id: 'rising', name: '넌리그', sub: '작은 팀', players: 30, coaches: 3, month: 29900, list: 42900 },
   { id: 'pro', name: '챔피언십', sub: '가장 많이 써요', players: 50, coaches: 6, month: 44900, list: 64900, best: true },
@@ -33,18 +33,20 @@ export const plansFor = (kind) => (kind === 'personal' ? [WONDERKID] : kind === 
 export const LEGEND = { name: '인빈시블', sub: '클럽 · 아카데미', players: '81명 이상', price: '99,900원부터 · 상담', list: '142,900원부터' };
 // 출시 기념가 — month 가 지금 받는 기념가, list 는 정식 가격 (실제 할인이 모두 off% 이상이 되게 맞춤)
 // 기념가로 가입한 팀은 연장해도 기념가 그대로. until 에 'YYYY-MM-DD' 를 넣으면 화면에 마감일이 나옴
-export const LAUNCH = { off: 30, until: '2027-07-31' };
-export const CYCLES = { month: { label: '1개월', days: 30, mult: 1 }, year: { label: '12개월', days: 365, mult: 10 } };
+export const LAUNCH = { off: 30, until: '' }; // 2026-12-24 결정: 마감 없이 계속 (마감을 정하면 'YYYY-MM-DD')
+export const CYCLES = { month: { label: '1개월', days: 30, mult: 1, months: 1 }, year: { label: '12개월', days: 365, mult: 10, months: 12 } }; // 이용기간은 달력 기준(months) · days 는 결제창 제공기간 표시용 — api/pay.py 와 같게
 export const planPrice = (p, cycle) => p.month * CYCLES[cycle].mult;
 // 새 팀 무료 체험 (팀을 만든 날부터) · 유료 전환 전에 만든 팀(free)의 무료 사용 마지막 날
 export const TRIAL_DAYS = 14; // 한 아이디(이메일)당 한 번 — firestore.rules 의 14d 와 같게
-export const FREE_UNTIL = '2027-01-01T00:00:00+09:00'; // 2026-11-23 공지: 2026-12-31까지 무료 · 2027-01-01 정식 유료
+export const PAID_FROM = '2027-01-01T00:00:00+09:00'; // 정식 유료 시작 — 이때부터 새 팀은 14일 체험
+export const FREE_UNTIL = '2027-01-08T00:00:00+09:00'; // 베타 때 만든 무료 팀: 1월 7일까지 7일 더 무료 (그 안에 결제) — 보안 규칙 freeUntil() 과 같게
 
 // ④ 무료 운영 모드 — true: 지금은 모든 팀 무료 (베타). 요금 안내 · 결제 화면 · 환불정책은 그대로 보이고 결제도 됨 (결제사 심사용)
 //    false: 결제 사용 (새 팀은 체험 14일 뒤 결제 · 예전 팀은 FREE_UNTIL 까지 무료) — 바꾸기 30일 전에 회원에게 알리기
-export const FREE_MODE = true;
+// 2027-01-01 00:00 (한국 시간)이 되면 저절로 false — 손으로 바꿔 올릴 필요 없음 (보안 규칙 switchAt() 도 같은 시각)
+export const FREE_MODE = Date.now() < +new Date(PAID_FROM);
 // 지금 무료 기간 안내 카드 (요금 안내 맨 앞)
-export const DEMO_PLAN = { name: '베타 무료', sub: '2026년 12월 31일까지', price: '무료', note: '2027년 1월 1일부터 정식 유료 · 따로 신청하지 않아도 돼요' };
+export const DEMO_PLAN = { name: '베타 무료', sub: '2027년 1월 7일까지 무료', price: '무료', note: '2027년 1월 1일부터 정식 유료 · 따로 신청하지 않아도 돼요' };
 // 이 날짜부터 새로 가입한 계정은 이메일 인증을 해야 시작할 수 있어요 (그 전 가입자는 그대로)
 export const EMAIL_VERIFY_FROM = '2026-10-12T00:00:00+09:00';
 

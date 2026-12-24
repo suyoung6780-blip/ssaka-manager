@@ -261,9 +261,16 @@ function pdfBlocks(R) {
 }
 
 async function makePdf(R) {
+  await blocksToPdf(pdfBlocks(R), `${fileBase(R)}.pdf`);
+  toast('성장 리포트 PDF를 저장했어요.');
+}
+
+// 덩어리(html) 목록 → A4 PDF. share: 휴대폰이면 공유 창(카톡 등)으로 · 안 되면 저장
+// 돌려줌: 'shared' | 'saved' | 'cancel'
+export async function blocksToPdf(blocks, fileName, { share = false } = {}) {
   const wrap = document.createElement('div');
   wrap.className = 'pdf-wrap';
-  wrap.innerHTML = `<article class="pdf-page rp-page">${pdfBlocks(R).join('')}</article>`;
+  wrap.innerHTML = `<article class="pdf-page rp-page">${blocks.join('')}</article>`;
   document.body.appendChild(wrap);
   try {
     await Promise.all([loadScript(H2C), loadScript(JSPDF)]);
@@ -296,8 +303,14 @@ async function makePdf(R) {
       pdf.setFontSize(8); pdf.setTextColor(150);
       pdf.text(`${i + 1} / ${cuts.length}`, PW / 2, PH - 5, { align: 'center' });
     });
-    pdf.save(`${fileBase(R)}.pdf`);
-    toast('성장 리포트 PDF를 저장했어요.');
+    if (share) {
+      const file = new File([pdf.output('blob')], fileName, { type: 'application/pdf' });
+      if (navigator.canShare?.({ files: [file] })) {
+        try { await navigator.share({ files: [file], title: fileName.replace(/\.pdf$/, '') }); return 'shared'; } catch (e) { if (e?.name === 'AbortError') return 'cancel'; }
+      }
+    }
+    pdf.save(fileName);
+    return 'saved';
   } finally { wrap.remove(); }
 }
 

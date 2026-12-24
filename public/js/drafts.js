@@ -87,3 +87,58 @@ export function draftStrip(box, scope, { titleOf = (d) => d.fields.title, onResu
   render();
   return render;
 }
+
+// ───────── 창 하나짜리 입력 칸 자동 임시저장 (훈련 안내 · 훈련 정리 · 목표 · 공지 · 스케줄 · 경기 기록 …) ─────────
+// 쓰다가 창을 닫거나 앱을 나가도 이 기기에 남고, 같은 창을 다시 열면 저절로 채워져요 (맨 위에 '불러왔어요 · 처음부터 다시')
+// 저장에 성공하면 clear() — 그 칸은 지워짐. 아무것도 안 바꾸고 닫으면 남기지 않음
+// extra: 이름(name) 없는 칸 (훈련 순서 줄 등) — { get: () => 값, set: (값) => 화면에 다시 그리기 }
+export function autoDraft(form, scope, { extra = null, skip = [], label = '임시저장한 내용을 불러왔어요' } = {}) {
+  if (!form) return { clear() {} };
+  // skip: 같은 이름이 여러 개인 칸(링크 줄) · 날짜처럼 화면이 정하는 칸은 빼고 보관
+  const readF = () => { const f = readFields(form); skip.forEach((n) => delete f[n]); return f; };
+  const k = `${P}auto/${scope}`;
+  const snap = () => JSON.stringify({ f: readF(), x: extra?.get?.() ?? null });
+  let base = snap();
+  let saved = null;
+  try { saved = JSON.parse(localStorage.getItem(k) || 'null'); } catch { /* */ }
+  if (saved && Date.now() - (saved.at || 0) > 30 * 864e5) { dropDraft(k); saved = null; } // 30일 지난 건 버림
+  const init = { f: readF(), x: extra?.get?.() ?? null };
+  // 채우고 → 화면이 따라 바뀌게(숨은 칸 · 요약 줄) 알림 → 알림이 바꾼 값(예: 기간 → 마감일)이 있으면 다시 채움
+  const refill = (f) => {
+    fillFields(form, f);
+    form.querySelectorAll('input, select, textarea').forEach((x) => { if (x.type === 'radio' && !x.checked) return; x.dispatchEvent(new Event('change', { bubbles: true })); x.dispatchEvent(new Event('input', { bubbles: true })); });
+    fillFields(form, f);
+  };
+  if (saved) {
+    if (saved.x != null && extra?.set) extra.set(saved.x);
+    refill(saved.fields || {});
+    const t = new Date(saved.at); const p = (n) => String(n).padStart(2, '0');
+    const bar = document.createElement('div'); bar.className = 'ad-bar';
+    bar.innerHTML = `<span>${esc(label)} <small>${t.getMonth() + 1}/${t.getDate()} ${p(t.getHours())}:${p(t.getMinutes())}</small></span><button type="button" class="link-btn small" data-adreset>처음부터 다시</button>`;
+    form.prepend(bar);
+    bar.querySelector('[data-adreset]').onclick = () => {
+      if (init.x != null && extra?.set) extra.set(init.x);
+      refill(init.f);
+      dropDraft(k); bar.remove(); base = snap();
+    };
+  }
+  let tm = null; let done = false;
+  const save = () => {
+    clearTimeout(tm); tm = null;
+    if (done || !form.isConnected) return;
+    const now = snap();
+    if (now === base && !saved) return; // 안 바꿨으면 남기지 않음
+    try { localStorage.setItem(k, JSON.stringify({ at: Date.now(), fields: readF(), x: extra?.get?.() ?? null })); saved = true; } catch { /* */ }
+  };
+  const touch = () => { if (done) return; clearTimeout(tm); tm = setTimeout(save, 600); };
+  form.addEventListener('input', touch);
+  form.addEventListener('change', touch);
+  form.addEventListener('click', () => setTimeout(touch, 0)); // 줄 추가 · 빼기 버튼
+  window.addEventListener('pagehide', save);
+  // 창이 닫히면 마지막으로 한 번 더
+  const obs = new MutationObserver(() => { if (!form.isConnected) { save(); obs.disconnect(); window.removeEventListener('pagehide', save); } });
+  obs.observe(document.body, { childList: true, subtree: true });
+  return {
+    clear() { done = true; clearTimeout(tm); dropDraft(k); obs.disconnect(); window.removeEventListener('pagehide', save); },
+  };
+}

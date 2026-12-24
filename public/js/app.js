@@ -9,7 +9,7 @@ import { startNews, stopNews, markSeen, paint } from './news.js';
 import { auth, onAuthStateChanged, signOut } from './fb.js';
 import { $, $$, esc, avatar, ROLES, pageHead, toast, modal, isQuota, quotaNotice, quotaHooks, empty } from './ui.js';
 import {
-  state, hooks, go, loadContext, role, inTeam, isCoach, isSquad, isOwner, isAdmin, isAdminEmail, teamActive, teamPlan, freeMode, waitApproval, teamRestricted, hasFeature, SPACES, spaceKind, isPersonal,
+  state, hooks, go, loadContext, leftDays, leftText, role, inTeam, isCoach, isSquad, isOwner, isAdmin, isAdminEmail, teamActive, teamPlan, freeMode, waitApproval, teamRestricted, hasFeature, SPACES, spaceKind, isPersonal,
 } from './store.js';
 import * as authPages from './pages/auth.js';
 import { loadBanner } from './pages/banner.js';
@@ -54,6 +54,7 @@ const lazy = (load, name) => async (el, params) => {
 const L = {
   admin: () => import('./pages/admin.js'), support: () => import('./pages/support.js'), guide: () => import('./pages/guide.js'),
   community: () => import('./pages/community.js'), analysis: () => import('./pages/analysis.js'), goalAna: () => import('./proto/goalAna.js'),
+  roster: () => import('./pages/roster.js'), // 지도자 계정 > 내 선수
   notes: () => import('./pages/notes.js'), refund: () => import('./pages/refund.js'), matchNotes: () => import('./pages/matchNotes.js'),
 };
 // 정리한 기능 (2026-11-13): 예전 주소 · 즐겨찾기로 오면 안내만 (저장된 기록은 그대로 남아 있음)
@@ -81,6 +82,8 @@ const routes = [
   ['/tactics', training.board, 'coach'],
   ['/tactics/programs', training.library, 'coach'],
   ['/notes', gone('코치 노트'), 'coach'],
+  ['/players', lazy(L.roster, 'page'), 'coach'], // 지도자 계정: 계정 없는 선수 이름만 넣어 관리
+  ['/players/:id', lazy(L.roster, 'detail'), 'coach'],
   ['/meeting', board.page('meeting'), 'squad'],
   ['/analysis', lazy(L.analysis, 'list'), 'squad'],
   ['/analysis/goals', lazy(L.goalAna, 'page'), 'squad'], // 시제품 3.0: 득점 · 실점 분석
@@ -144,7 +147,7 @@ const VIS = {
 };
 const VIS_LB = { all: '선수도 봐요', part: '일부만 선수에게', coach: '코치만 봐요' };
 function visNote(view, pattern) {
-  const v = isCoach() && VIS[pattern];
+  const v = isCoach() && spaceKind() !== 'gaffer' && !(isPersonal() && pattern === '/locker') && VIS[pattern]; // 지도자 계정은 선수가 없음
   if (!v || !view.isConnected) return;
   view.querySelector(':scope > .vis-note')?.remove();
   const n = document.createElement('p'); n.className = `vis-note vis-${v[0]}`;
@@ -349,6 +352,7 @@ function navItems() {
   sec('HOME', [['/', '홈'], ...(player ? [['/daily', '오늘 기록'], ['/journal', '내 일지']] : [])]);
   const solo = inTeam() && spaceKind() === 'gaffer'; // 지도자 계정: 혼자 쓰니까 선수 · 팀 메뉴는 빼고
   sec('TEAM', inTeam() ? (solo ? [['/schedule', '스케줄']] : [['/notice', '공지사항'], ['/schedule', '스케줄'], ...(squad ? [['/locker', '락커룸']] : [])]) : []);
+  sec('PLAYERS', solo && coach ? [['/players', '내 선수']] : []); // 지도자 계정: 이름만 넣은 선수 · 레슨 노트
   sec('TRAINING', squad ? [['/gamemodel', '게임모델'], ['/training', '훈련장'], ...(coach ? [['/tactics', '전술보드']] : []), ...(hasFeature('proto3') ? [['/analysis', '영상룸']] : []), ['/meeting', '미팅룸']] : []);
   sec('MATCH', squad ? [['/records', '기록 · 분석']] : []);
   sec('GROWTH', squad && !solo ? [[growthTabs()[0][0], '성장'], ...(coach ? [['/journal-check', '일지검사']] : [])] : []);
@@ -388,11 +392,11 @@ function renderShell() {
 function planChip() {
   if (!isOwner()) return '';
   const pl = teamPlan();
-  if (!['paid', 'comp', 'trial'].includes(pl.kind)) return '';
+  if (!['paid', 'comp', 'trial', 'free'].includes(pl.kind) || (pl.kind === 'free' && pl.until === Infinity)) return ''; // free: 1/7까지 무료인 팀만 (베타 중엔 안 보임)
   const nm = (ALL_PLANS.find((p) => p.id === pl.plan) || {}).name || (pl.plan === 'legend' ? '인빈시블' : '');
-  const what = pl.kind === 'paid' ? nm || '결제' : pl.kind === 'comp' ? `무료 제공${nm ? ` · ${nm}` : ''}` : '무료 체험';
-  const d = Math.ceil((pl.until - Date.now()) / 864e5);
-  return `<a class="plan-chip${pl.until !== Infinity && d <= 7 ? ' soon' : ''}" href="#/pay">${esc(what)} · ${pl.until === Infinity ? '평생' : d <= 0 ? '오늘까지' : `${d}일 남음`}</a>`;
+  const what = pl.kind === 'paid' ? nm || '결제' : pl.kind === 'comp' ? `무료 제공${nm ? ` · ${nm}` : ''}` : pl.kind === 'free' ? '무료 기간' : '무료 체험';
+  const d = leftDays(pl.until);
+  return `<a class="plan-chip${pl.until !== Infinity && d <= 7 ? ' soon' : ''}" href="#/pay">${esc(what)} · ${pl.until === Infinity ? '평생' : `${new Date(pl.until - 1).getMonth() + 1}/${new Date(pl.until - 1).getDate()}까지 · ${leftText(pl.until)}`}</a>`;
 }
 function updateShell(path = location.hash.slice(1) || '/') {
   if (!$('.shell')) return;
