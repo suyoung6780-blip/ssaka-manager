@@ -33,8 +33,11 @@ DOCS = f'projects/{PROJECT}/databases/(default)/documents'
 API = 'https://api.portone.io'
 # public/js/config.js 의 PLANS · CYCLES 와 같아야 함
 PLANS = {'wonderkid': ('원더키드', 9900), 'gaffer': ('가퍼', 14900), 'grassroots': ('그래스루츠', 19900), 'rising': ('넌리그', 29900), 'pro': ('챔피언십', 44900), 'champion': ('프리미어', 59900)}
-CYCLES = {'month': ('1개월', 30, 1), 'year': ('12개월', 365, 10)}
+CYCLES = {'month': ('1개월', 30, 1, 1), 'year': ('12개월', 365, 10, 12)}  # (이름, 결제창 제공기간 일수, 가격 배수, 달 수 — 이용기간은 달력 기준)
 # 요금제 인원 (승인된 선수, 지도자) — public/js/config.js 의 players · coaches 와 같아야 함
+# 결제하면 남은 무료 기간 뒤에 이어 붙임 (public/js/store.js payStart 와 같게)
+FREE_UNTIL_MS = 1799334000000  # 2027-01-08 00:00 KST — 베타 때 만든 무료 팀은 1월 7일까지 무료 (config.js FREE_UNTIL)
+TRIAL_MS = 14 * 864e5           # 새 팀 무료 체험 14일 (config.js TRIAL_DAYS)
 CAPS = {'wonderkid': (1, 1), 'gaffer': (0, 1), 'grassroots': (10, 1), 'rising': (30, 3), 'pro': (50, 6), 'champion': (80, 10)}
 
 
@@ -73,6 +76,33 @@ def _ms(v):
         s, frac = s.split('.', 1)
     d = datetime.strptime(s, '%Y-%m-%dT%H:%M:%S').replace(tzinfo=timezone.utc)
     return int(d.timestamp() * 1000) + int((frac + '000')[:3])
+
+
+def _kst_day(ms):
+    # 한국 시간 그 날짜 (년, 월, 일)
+    d = datetime.fromtimestamp(ms / 1000 + 9 * 3600, tz=timezone.utc)
+    return d.year, d.month, d.day
+
+
+def _kst_midnight(y, m, d):
+    return int(datetime(y, m, d, tzinfo=timezone.utc).timestamp() * 1000) - 9 * 3600 * 1000
+
+
+def _add_months(ms, months):
+    # 달력 기준: 그 날(한국 시간) 0시부터 months 달 뒤 같은 날 0시까지 — 1/8 → 2/8 0시 (= 1/8 ~ 2/7 이용)
+    # 없는 날은 그 달 마지막 다음 날로 (1/31 → 3/1 0시 = 1/31 ~ 2/28)
+    y, m, d = _kst_day(ms)
+    m0 = m - 1 + months
+    y2, m2 = y + m0 // 12, m0 % 12 + 1
+    import calendar
+    last = calendar.monthrange(y2, m2)[1]
+    if d > last:
+        return _kst_midnight(y2, m2, last) + 864e5
+    return _kst_midnight(y2, m2, d)
+
+
+def _start_of_day(ms):
+    return _kst_midnight(*_kst_day(ms))
 
 
 def _kst(ms):
@@ -165,10 +195,17 @@ def _complete(ses, pid, uid=None):
     if _str(team, 'ownerUid') != ouid:
         _cancel(pid, '자동 취소: 팀 대표 확인 실패')
         return 403, {'ok': False, 'message': '팀 대표가 바뀌어서 결제를 자동으로 취소했어요.'}
-    days = CYCLES[cycle][1]
+    months = CYCLES[cycle][3]
     now = _now_ms()
     base = max(now, _ms(team.get('paidUntil')))
-    until = base + days * 864e5
+    # 무료 기간 · 체험 중에 결제하면 남은 무료 날은 그대로 쓰고 그 뒤부터 결제 기간 (남은 날이 사라지지 않게)
+    if (team.get('free') or {}).get('booleanValue') and now < FREE_UNTIL_MS:
+        base = max(base, FREE_UNTIL_MS)
+    if (team.get('trial') or {}).get('booleanValue') and _ms(team.get('createdAt')):
+        base = max(base, _start_of_day(_ms(team.get('createdAt'))) + int(TRIAL_MS))  # 체험: 만든 날부터 14일 (store.js 와 같게)
+    # 오늘 결제 → 오늘 0시부터 · 남은 기간 뒤에 이어서 → 남은 기간이 끝나는 날 다음 날 0시부터 (하루도 겹치지 않게)
+    base = _start_of_day(now) if base <= now else _start_of_day(base - 1) + int(864e5)
+    until = _add_months(base, months)
     method = (pay.get('method') or {}).get('type') or ''
     receipt = pay.get('receiptUrl') or ''
     test = (pay.get('channel') or {}).get('type') == 'TEST'
@@ -454,7 +491,7 @@ def _sub_step(ses, step, uid, q):  # noqa: C901
         _revoke(ses, team_id)
         _patch(ses, f'subs/{team_id}', {'status': 'off', 'cancelledAt': _now_ms(), 'nextAt': None, 'nextPid': '', 'note': ''}, ts=('cancelledAt',))
         _patch(ses, f'subKeys/{team_id}', {'billingKey': ''})
-        return 200, {'ok': True, 'until': _kst(_ms(t.get('paidUntil')))}
+        return 200, {'ok': True, 'until': _kst(_ms(t.get('paidUntil')) - 1)}
     if step == 'subRetry':
         if _str(sb, 'status') not in ('failed', 'error'):
             return 400, {'ok': False, 'message': '다시 결제할 것이 없어요.'}
@@ -514,7 +551,7 @@ class handler(BaseHTTPRequestHandler):
             return self._fail(403, '내 결제가 아니에요.')
         plan, cycle = _str(f, 'plan'), _str(f, 'cycle')
         return self._send(200, {'ok': True, 'planName': PLANS.get(plan, ('',))[0], 'cycle': CYCLES.get(cycle, ('',))[0],
-                                'until': _kst(_ms(f.get('until'))), 'receiptUrl': _str(f, 'receiptUrl')})
+                                'from': _kst(_ms(f.get('from'))) if f.get('from') else '', 'until': _kst(_ms(f.get('until')) - 1), 'next': _kst(_ms(f.get('until'))), 'receiptUrl': _str(f, 'receiptUrl')})
 
     def do_POST(self):  # noqa: C901
         step = (self._qs().get('step') or [''])[0]
@@ -564,7 +601,7 @@ class handler(BaseHTTPRequestHandler):
         if why:
             return self._fail(400, why)
         plan_name, month = PLANS[plan]
-        cyc_label, _days, mult = CYCLES[cycle]
+        cyc_label, _days, mult, _months = CYCLES[cycle]
         price = month * mult
         now = _now_ms()
         pid = _oid(team_id, f'{_pc(plan)}{cycle[0]}', now)  # 영문 · 숫자 · '-' 만 (포트원: ASCII 만 · 이니시스 40자)
