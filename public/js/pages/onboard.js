@@ -5,7 +5,7 @@ import { PAY_TEST, FREE_MODE, PLANS, ALL_PLANS, LEGEND, WONDERKID, CYCLES, planP
 import {
   esc, toast, fail, formData, options, pageHead, modal, confirmBox, fmtDate, CATEGORIES, normCat, ROLES,
 } from '../ui.js';
-import { state, loadContext, go, publicProfile, teamActive, teamPlan, hooks, compActive, freeMode, SPACES, spaceKind, loadParentLink, hasFeature } from '../store.js';
+import { state, loadContext, go, publicProfile, teamActive, teamPlan, payPeriod, leftText, hooks, compActive, freeMode, SPACES, spaceKind, loadParentLink, hasFeature } from '../store.js';
 import { GK3D_MODES } from '../gk3d.js'; // 시제품 3.0: 3D (GK)
 
 // ───────── 팀 코드: 10자리, 대문자 · 소문자 · 숫자 섞어서, 매번 새로 ─────────
@@ -152,16 +152,16 @@ export function createTeam(el) {
 
 // ───────── 요금제 · 결제 ─────────
 const won = (n) => `${n.toLocaleString()}원`;
-const left = (until) => { const d = Math.ceil((until - Date.now()) / 864e5); return d <= 0 ? '오늘까지' : `${d}일 남음`; };
+const left = (until) => leftText(until); // 모든 화면 같은 계산 (store.js)
 // 마지막 결제한 날 (결제한 팀만) — 팀 관리 · 결제 화면
 const paidLine = (t) => { const at = t?.lastPaidAt?.toMillis?.(); return at ? `<div class="kv"><span>결제한 날</span><strong>${fmtDate(new Date(at))}${t.planCycle === 'month' ? ' · 매달 정기결제' : t.planCycle === 'year' ? ' · 12개월' : ''}</strong></div>` : ''; };
 export const planName = (id) => (id === 'legend' ? LEGEND.name : ALL_PLANS.find((x) => x.id === id)?.name || '');
 export const planLine = (pl = teamPlan()) => {
-  if (pl.kind === 'paid') { const p = ALL_PLANS.find((x) => x.id === pl.plan); return `${p ? `${p.name} 요금제` : '결제'} · ${fmtDate(new Date(pl.until))}까지 (${left(pl.until)})`; }
-  if (pl.kind === 'comp') { const nm = planName(pl.plan); return `운영자 무료 제공${nm ? ` · ${nm} 요금제` : ''} · ${pl.until === Infinity ? '평생' : `${fmtDate(new Date(pl.until))}까지`}`; }
-  if (pl.kind === 'trial') return `무료 체험 · ${fmtDate(new Date(pl.until))}까지 (${left(pl.until)})`;
-  if (pl.kind === 'free') return pl.until === Infinity ? `${DEMO_PLAN.name} · ${DEMO_PLAN.sub} (선수 · 지도자 제한 없음)` : `무료 기간 · ${fmtDate(new Date(pl.until))}까지 (${left(pl.until)})`;
-  if (pl.until) { const p = ALL_PLANS.find((x) => x.id === pl.plan); return `${p ? `${p.name} 요금제 · ` : ''}${fmtDate(new Date(pl.until))}에 끝났어요 · 결제가 필요해요`; }
+  if (pl.kind === 'paid') { const p = ALL_PLANS.find((x) => x.id === pl.plan); return `${p ? `${p.name} 요금제` : '결제'} · ${fmtDate(new Date(pl.until - 1))}까지 (${left(pl.until)})`; }
+  if (pl.kind === 'comp') { const nm = planName(pl.plan); return `운영자 무료 제공${nm ? ` · ${nm} 요금제` : ''} · ${pl.until === Infinity ? '평생' : `${fmtDate(new Date(pl.until - 1))}까지`}`; }
+  if (pl.kind === 'trial') return `무료 체험 · ${fmtDate(new Date(pl.until - 1))}까지 (${left(pl.until)})`;
+  if (pl.kind === 'free') return pl.until === Infinity ? `${DEMO_PLAN.name} · ${DEMO_PLAN.sub} (선수 · 지도자 제한 없음)` : `무료 기간 · ${fmtDate(new Date(pl.until - 1))}까지 (${left(pl.until)})`;
+  if (pl.until) { const p = ALL_PLANS.find((x) => x.id === pl.plan); return `${p ? `${p.name} 요금제 · ` : ''}${fmtDate(new Date(pl.until - 1))}까지 쓰고 끝났어요 · 결제가 필요해요`; }
   return '결제가 필요해요';
 };
 // 요금표 (요금 안내 · 결제 화면 같이 씀)
@@ -238,7 +238,7 @@ export function pricing(el) {
   const draw = () => {
     el.innerHTML = `${state.profile ? '' : '<div class="brand"><span>SSAKA</span><span>MANAGER</span><small>축구팀을 위한 매니지먼트 플랫폼</small></div>'}
     ${pageHead('PRICING', '요금 안내')}
-    ${FREE_MODE ? '<p class="plan-free-note"><b>지금은 베타 기간이라 모든 팀이 무료예요.</b> 유료로 바뀌기 30일 전에 미리 알려 드리고, 그 전에는 결제하지 않아도 모든 기능을 쓸 수 있어요.</p>' : ''}
+    ${FREE_MODE ? '<p class="plan-free-note"><b>지금은 베타 기간이라 모든 팀이 무료예요.</b> 2027년 1월 1일부터 유료로 바뀌고, 지금 쓰는 팀 · 계정은 <b>1월 7일까지</b> 무료예요. 미리 결제해도 결제 기간은 <b>1월 8일부터</b> 시작돼요.</p>' : ''}
     <p class="muted">요금은 <b>팀 단위</b>예요. 선수 수에 따라 구간이 정해지고, 지도자는 구간마다 정해진 인원까지 포함돼요. <b>선수 한 명당 한 달 천 원 정도</b>예요. ${FREE_MODE ? '유료로 바뀐 뒤 새로 만드는 팀' : '팀을 만들면'} <b>${TRIAL_DAYS}일 무료</b>로 모든 기능을 써 볼 수 있어요. 금액은 부가세 포함이에요.</p>
     ${launchNote()}
     ${cycleSeg(cycle)}
@@ -259,7 +259,7 @@ export function pricing(el) {
       <h3>인원은 이렇게 세요</h3>${countRules}
       <h3>알아 두세요</h3>
       <ul>
-        <li><b>1개월 요금제는 정기결제예요.</b> 처음 결제한 날부터 30일마다 같은 금액이 등록한 카드로 자동 결제돼요. 결제 화면에서 언제든 해지할 수 있고, 해지해도 이미 낸 기간은 끝까지 써요.</li>
+        <li><b>1개월 요금제는 정기결제예요.</b> 이용기간이 끝나는 다음 날부터 매달 같은 날 같은 금액이 등록한 카드로 자동 결제돼요. 결제 화면에서 언제든 해지할 수 있고, 해지해도 이미 낸 기간은 끝까지 써요.</li>
         <li><b>12개월 요금제는 한 번만 결제돼요</b> (자동으로 다시 결제되지 않아요). 10개월 값이라 두 달이 무료인 셈이에요.</li>
         <li>결제는 KG이니시스(포트원 결제 연동)로 안전하게 처리돼요 (신용 · 체크카드).</li>
         <li>결제하지 않아도 팀 기록은 지워지지 않아요. 다시 결제하면 그대로 이어서 써요.</li>
@@ -299,8 +299,7 @@ export async function pay(el) {
   let payTel = fmtTel(String(state.profile?.payPhone || ''));
   const draw = () => {
     const c = cur();
-    const start = Math.max(Date.now(), pl.kind === 'paid' ? pl.until : 0);
-    const end = start + CYCLES[cycle].days * 864e5;
+    const [start, end] = payPeriod(t, CYCLES[cycle].months); const carry = start > Date.now(); // 남은 기간 · 무료 기간 뒤에 이어서 (오늘 결제면 오늘부터)
     const isSub = cycle === 'month';
     const next = c && isSub ? end : 0;
     el.innerHTML = `${pageHead('PAYMENT', subOn ? '정기결제 관리' : pl.kind === 'paid' ? '이용기간 연장' : '요금제 고르기 · 결제')}
@@ -312,7 +311,7 @@ export async function pay(el) {
       ${paidLine(t)}
       ${pl.kind === 'none' ? '<p class="plan-alert">이용기간이 끝났어요. 결제하면 바로 다시 쓸 수 있어요 (기록은 그대로 남아 있어요).</p>' : ''}
       ${pl.kind === 'comp' ? `<p class="muted small">운영자 무료 제공 ${personal ? '계정' : '팀'}이라 결제하지 않아도 돼요.</p>` : ''}
-      ${freeMode() && !['paid', 'comp'].includes(pl.kind) ? '<p class="plan-free-note">지금은 베타 기간이라 <b>결제하지 않아도 모든 기능을 무료로</b> 쓸 수 있어요. 유료로 바뀌기 30일 전에 알려 드려요.</p>' : ''}
+      ${freeMode() && !['paid', 'comp'].includes(pl.kind) ? '<p class="plan-free-note">지금은 베타 기간이라 무료예요. <b>1월 1일부터 정식 유료</b>로 바뀌고, 지금 쓰는 계정은 <b>1월 7일까지 무료</b>예요. 미리 결제해도 결제 기간은 <b>1월 8일부터</b> 시작돼요 (무료 날이 사라지지 않아요).</p>' : ''}
     </section>
     ${subOn ? '<h3 class="sub-h">요금제 바꾸기 <small class="muted">다음 결제부터 바뀌어요</small></h3>' : cycleSeg(cycle)}
     ${!isTeam ? '' : `<section class="card plan-calc">
@@ -328,14 +327,14 @@ export async function pay(el) {
     ${subOn ? `<section class="card pay-sum"><button type="button" class="btn full" data-subplan ${c && c.p.id !== sub.plan ? '' : 'disabled'}>${c && c.p.id !== sub.plan ? `다음 결제(${fmtDate(new Date(sub.nextAt?.toMillis?.() || pl.until || Date.now()))})부터 ${esc(c.p.name)} · 월 ${won(c.price)}으로 바꾸기` : '바꿀 요금제를 위에서 골라 주세요'}</button>
       <p class="muted small">12개월로 바꾸려면 먼저 정기결제를 해지해 주세요 (낸 기간은 끝까지 써요).</p></section>` : `<section class="card pay-sum">
       <div class="kv"><span>요금제</span><strong>${c ? `${c.p.name} · ${isSub ? '매달 정기결제' : '12개월 한 번 결제'}` : '위에서 골라 주세요'}</strong></div>
-      <div class="kv"><span>${isSub ? '첫 이용기간' : '이용기간'}</span><strong>${c ? `${fmtDate(new Date(start))} ~ ${fmtDate(new Date(end))}${pl.kind === 'paid' ? ' (남은 기간에 이어서)' : ''}` : '-'}</strong></div>
-      ${isSub && c ? `<div class="kv"><span>다음 자동 결제</span><strong>${fmtDate(new Date(next))} · 그 뒤 30일마다</strong></div>` : ''}
+      <div class="kv"><span>${isSub ? '첫 이용기간' : '이용기간'}</span><strong>${c ? `${fmtDate(new Date(start))} ~ ${fmtDate(new Date(end - 1))} · ${CYCLES[cycle].label} (${Math.round((end - start) / 864e5)}일)${carry ? (pl.kind === 'paid' ? ' (남은 기간에 이어서)' : ' (남은 무료 기간 뒤에 이어서)') : ''}` : '-'}</strong></div>
+      ${isSub && c ? `<div class="kv"><span>다음 자동 결제</span><strong>${fmtDate(new Date(next))} · 그 뒤 매달 같은 날</strong></div>` : ''}
       ${c && need.players ? `<div class="kv"><span>선수 한 명당</span><strong>월 ${won(perHead(c.p, need.players, cycle))}</strong></div>` : ''}
       <div class="price-box"><span>${isSub ? '매달 결제 금액 (부가세 포함)' : '결제 금액 (부가세 포함)'}</span><strong>${c ? `${won(c.price)}${isSub ? '<i>/월</i>' : ''}` : '-'}</strong></div>
       <label class="pay-tel">구매자 휴대폰 번호 <small class="muted">(필수 · 결제 확인 · 영수증 안내용, KG이니시스 · 포트원에 전달)</small>
         <input type="tel" inputmode="numeric" autocomplete="tel" maxlength="13" placeholder="010-1234-5678" data-paytel value="${esc(payTel)}"></label>
       <label class="pay-agree"><input type="checkbox" data-agree> <span>[필수] 결제 내용 · <a href="#/terms" target="_blank">이용약관</a> · <a href="#/refund" target="_blank">환불정책</a>을 확인했고 동의합니다</span></label>
-      ${isSub ? `<label class="pay-agree sub-agree"><input type="checkbox" data-subagree> <span>[필수] <b>정기결제에 동의합니다.</b> 오늘 ${c ? won(c.price) : ''}이 결제되고, 그 뒤 <b>30일마다${c ? ` (다음: ${fmtDate(new Date(next))})` : ''} 같은 금액이 등록한 카드로 자동 결제</b>돼요. 이 화면에서 언제든 해지할 수 있고, 해지해도 이미 낸 기간은 끝까지 써요.</span></label>
+      ${isSub ? `<label class="pay-agree sub-agree"><input type="checkbox" data-subagree> <span>[필수] <b>정기결제에 동의합니다.</b> 오늘 ${c ? won(c.price) : ''}이 결제되고, 그 뒤 <b>매달 같은 날${c ? ` (다음: ${fmtDate(new Date(next))})` : ''} 같은 금액이 등록한 카드로 자동 결제</b>돼요. 이 화면에서 언제든 해지할 수 있고, 해지해도 이미 낸 기간은 끝까지 써요.</span></label>
       <p class="muted small">정기결제 — 처음에 카드를 한 번 등록하면 매달 자동으로 결제돼요. 결제 3일 전에 홈에서 알려 드려요. 처음 결제는 7일 안이면 썼든 안 썼든 전액 환불돼요 (한 번만).</p>`
     : '<p class="muted small">12개월은 한 번만 결제돼요 — 자동으로 다시 결제되지 않아요. 처음 결제는 7일 안이면 썼든 안 썼든 전액 환불돼요 (한 번만).</p>'}
       <button type="button" class="btn full" data-paybtn ${c ? '' : 'disabled'}>${!c ? '요금제를 골라 주세요' : isSub ? `월 ${won(c.price)} 정기결제 시작 (카드 등록)` : `${won(c.price)} 결제하기`}</button>
@@ -375,15 +374,15 @@ function subBox(sub, pl) {
   const p = ALL_PLANS.find((x) => x.id === sub.plan);
   if (sub.status === 'off') {
     return `<section class="card sub-box off"><div class="sub-top"><h3>정기결제</h3><span class="sub-st off">${label}</span></div>
-      <p class="muted">정기결제를 해지했어요${pl.kind === 'paid' ? ` — <b>${fmtDate(new Date(pl.until))}</b>까지 그대로 쓸 수 있어요` : ''}. 다시 쓰려면 아래에서 요금제를 고르고 결제하세요.</p></section>`;
+      <p class="muted">정기결제를 해지했어요${pl.kind === 'paid' ? ` — <b>${fmtDate(new Date(pl.until - 1))}</b>까지 그대로 쓸 수 있어요` : ''}. 다시 쓰려면 아래에서 요금제를 고르고 결제하세요.</p></section>`;
   }
   return `<section class="card sub-box ${cls}">
     <div class="sub-top"><h3>정기결제</h3><span class="sub-st ${cls}">${label}</span></div>
-    ${sub.status === 'failed' ? `<p class="plan-alert">카드 결제가 안 됐어요${sub.note ? ` (${esc(sub.note)})` : ''}. 카드를 바꾸거나 다시 결제해 주세요. ${pl.kind === 'paid' ? `${fmtDate(new Date(pl.until))}까지는 그대로 써요.` : ''}</p>` : ''}
+    ${sub.status === 'failed' ? `<p class="plan-alert">카드 결제가 안 됐어요${sub.note ? ` (${esc(sub.note)})` : ''}. 카드를 바꾸거나 다시 결제해 주세요. ${pl.kind === 'paid' ? `${fmtDate(new Date(pl.until - 1))}까지는 그대로 써요.` : ''}</p>` : ''}
     ${sub.over ? `<p class="plan-alert">승인된 인원(선수 ${+sub.players || 0}명 · 지도자 ${+sub.coaches || 0}명)이 지금 요금제보다 많아요. 아래에서 더 큰 요금제로 바꿔 주세요.</p>` : ''}
     ${sub.status === 'error' ? `<p class="plan-alert">${esc(sub.note || '다음 결제 예약을 확인해야 해요')} — [다시 예약]을 누르거나 운영자에게 문의해 주세요.</p>` : ''}
     <div class="kv"><span>요금제</span><strong>${esc(p?.name || sub.plan || '-')} · 월 ${won(sub.price || 0)}</strong></div>
-    <div class="kv"><span>이용기간</span><strong>${pl.kind === 'paid' ? `${fmtDate(new Date(pl.until))}까지` : '-'}</strong></div>
+    <div class="kv"><span>이용기간</span><strong>${pl.kind === 'paid' ? `${fmtDate(new Date(pl.until - 1))}까지` : '-'}</strong></div>
     <div class="kv"><span>다음 자동 결제</span><strong>${sub.status === 'on' && msOf(sub.nextAt) ? `${fmtDate(new Date(msOf(sub.nextAt)))} · ${won(sub.price || 0)}` : '-'}</strong></div>
     <div class="kv"><span>결제 카드</span><strong>${esc(sub.card || '등록된 카드')}</strong></div>
     <div class="row sub-act">
@@ -398,7 +397,7 @@ function bindSubBox(el, t, sub) {
   el.querySelector('[data-subcard]')?.addEventListener('click', (e) => billingCheckout(t, 'card', null, e.currentTarget));
   el.querySelector('[data-subretry]')?.addEventListener('click', (e) => subCall('subRetry', { teamId: t.id }, e.currentTarget, '결제했어요.'));
   el.querySelector('[data-subcancel]')?.addEventListener('click', async (e) => {
-    if (!(await confirmBox(`정기결제를 해지할까요?\n\n다음 결제부터 나가지 않아요. ${teamPlan().kind === 'paid' ? `${fmtDate(new Date(teamPlan().until))}까지는 그대로 쓸 수 있어요.` : ''} 등록한 카드 정보도 지워져요.`))) return;
+    if (!(await confirmBox(`정기결제를 해지할까요?\n\n다음 결제부터 나가지 않아요. ${teamPlan().kind === 'paid' ? `${fmtDate(new Date(teamPlan().until - 1))}까지는 그대로 쓸 수 있어요.` : ''} 등록한 카드 정보도 지워져요.`))) return;
     await subCall('subCancel', { teamId: t.id }, e.currentTarget, '정기결제를 해지했어요. 이미 낸 기간은 끝까지 써요.');
   });
 }
@@ -543,8 +542,8 @@ export async function confirmPayment({ paymentId, sub = false }) {
     const done = modal('');
     done.el.innerHTML = `<button class="modal-x">✕</button>
       <span class="eyebrow">PAYMENT COMPLETE</span><h2>결제 완료</h2>
-      <p>${esc(res.planName || '')} 요금제로 <b>${esc(res.until || '')}</b>까지 쓸 수 있어요.</p>
-      ${sub || res.sub ? `<p class="muted">정기결제 중이에요 — <b>${esc(res.until || '')}</b>에 다음 달 요금이 자동으로 결제돼요. 결제 화면에서 언제든 해지할 수 있어요.</p>` : ''}
+      <p>${esc(res.planName || '')} 요금제 · ${esc(res.cycle || '')}${res.from ? ` · <b>${esc(res.from)} ~ ${esc(res.until || '')}</b>` : ` · <b>${esc(res.until || '')}</b>까지`} 쓸 수 있어요.</p>
+      ${sub || res.sub ? `<p class="muted">정기결제 중이에요 — <b>${esc(res.next || res.until || '')}</b>에 다음 달 요금이 자동으로 결제돼요. 결제 화면에서 언제든 해지할 수 있어요.</p>` : ''}
       ${res.receiptUrl ? `<p><a href="${esc(res.receiptUrl)}" target="_blank" rel="noopener">영수증 보기</a></p>` : ''}
       <div class="row end"><a class="btn" href="#/">홈으로</a></div>`;
     done.el.querySelector('.modal-x').onclick = () => done.close();
@@ -561,7 +560,7 @@ export function parentCodeModal() {
   const m = modal(`<span class="eyebrow">CONNECT</span><h2>개인 계정 연결</h2>
     <p>보호자님이 <b>개인 계정</b>을 만들면 나오는 10자리 <b>보호자 코드</b>를 넣어요. <b>${esc(club)}</b>은(는) 그대로이고, 컨디션 · 수면 · 자각도 · 경기 기록(숫자)이 개인 계정에도 올라가요. 일지에 쓴 글은 올라가지 않아요.</p>
     <form class="stack"><input name="code" class="code-input" minlength="10" maxlength="10" required autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="10자리 보호자 코드">
-    <label class="chk pl-agree"><input type="checkbox" name="agree" required> <span>[필수] 내 컨디션 · 수면 · 자각도 · 부상 · 경기 기록(숫자)을 연결한 보호자가 보는 데 동의해요 <small class="muted">(건강 정보 포함 · 일지 글은 내가 보여주기를 켠 것만 · 연결 끊기로 언제든 그만둘 수 있어요)</small></span></label>
+    <label class="chk pl-agree"><input type="checkbox" name="agree" required> <span>[필수] 내 컨디션 · 수면 · 자각도 · 부상(아픈 부위) · 경기 기록(숫자)을 연결한 보호자가 보는 데 동의해요 <small class="muted">(건강 정보 포함 · 일지 글은 내가 보여주기를 켠 것만 · 연결 끊기로 언제든 그만둘 수 있어요)</small></span></label>
     <button class="btn full">개인 계정 연결하기</button></form>`);
   const f = m.el.querySelector('form');
   f.onsubmit = async (e) => {
@@ -626,7 +625,7 @@ export function joinTeam(el) {
       if (kind === 'gaffer') return toast('지도자 계정은 만든 지도자 혼자 쓰는 계정이라 코드로 들어갈 수 없어요.');
       const m = modal(`<span class="eyebrow">${esc(kind === 'team' ? team.category : SPACES[kind].name)}</span><h2>${esc(team.name)}</h2>
         <p>${kind === 'personal' ? '보호자와 <strong>연결</strong>할까요? 보호자가 승인하면 기록 · 영상을 함께 볼 수 있어요.' : `이 팀에 <strong>${ROLES[state.profile.role]}</strong>(으)로 입장할까요?`}</p>
-        ${kind === 'personal' ? '<label class="chk pl-agree"><input type="checkbox" data-agree> <span>[필수] 내 컨디션 · 수면 · 자각도 · 부상 · 경기 기록(숫자)을 보호자가 보는 데 동의해요 <small class="muted">(건강 정보 포함 · 일지 글은 내가 보여주기를 켠 것만)</small></span></label>' : ''}
+        ${kind === 'personal' ? '<label class="chk pl-agree"><input type="checkbox" data-agree> <span>[필수] 내 컨디션 · 수면 · 자각도 · 부상(아픈 부위) · 경기 기록(숫자)을 보호자가 보는 데 동의해요 <small class="muted">(건강 정보 포함 · 일지 글은 내가 보여주기를 켠 것만)</small></span></label>' : ''}
         <div class="row end"><button class="btn" data-ok>${kind === 'personal' ? '연결하기' : '입장하기'}</button></div>`);
       m.el.querySelector('[data-ok]').onclick = async () => {
         if (kind === 'personal' && !m.el.querySelector('[data-agree]')?.checked) { toast('보호자가 볼 기록 범위에 동의해야 연결할 수 있어요.'); return; }
@@ -668,7 +667,7 @@ export async function settings(el) {
         ? `<div class="code-big" data-copy>${esc(billing.code)}</div><p class="muted small">클릭하면 복사됩니다. ${kind === 'personal' ? '선수가 선수 계정으로 이 코드를 넣어 연결해요' : kind === 'gaffer' ? '지도자가 이 코드로 들어와요' : '선수 · 코치가 이 코드로 입장합니다'}. 대문자 · 소문자를 구분해요.</p>`
         : '<p class="muted">결제 완료 후 발급됩니다.</p>'}
       ${freeMode() ? `<h3>이용</h3><div class="kv"><span>상태</span><strong>${esc(planLine())}</strong></div>${paidLine(t)}
-      ${['paid', 'comp'].includes(teamPlan().kind) ? '' : '<p class="muted small">지금은 베타 기간이라 모든 팀이 데모(무료)예요. 유료로 바뀌기 30일 전에 알려 드려요.</p>'}
+      ${['paid', 'comp'].includes(teamPlan().kind) ? '' : '<p class="muted small">지금은 베타 기간이라 무료예요. 2027년 1월 1일부터 유료로 바뀌고, 지금 계정은 1월 7일까지 무료예요.</p>'}
       <a class="btn ghost full" href="#/pay">요금제 · 결제 화면</a>
       <p class="muted small"><a href="#/pricing">요금 안내</a> · <a href="#/refund">환불정책</a></p>` : `<h3>이용권</h3>
       <div class="kv"><span>상태</span><strong>${esc(planLine())}</strong></div>${paidLine(t)}

@@ -11,6 +11,7 @@ import { installButton, bindInstall } from '../install.js';
 import { loadPrograms, present } from './training.js';
 import { createPad, blank } from '../tactic.js';
 import { mountGK3D, gk3dAllowed, viewScene, viewSess, sceneTag } from '../gk3d.js';
+import { bodyMapHtml, bindBodyMap } from '../bodyMap.js'; // 통증 부위 몸 그림
 import { mountEasy } from '../easyJournal.js'; // 휴대폰 쉬운 쓰기 // 시제품 3.0: 3D (GK) 장면
 import { sleepMin, sleepOf, fmtSleep, sleepLong, SHORT_SLEEP } from '../sleep.js';
 import * as GL from '../proto/goalLog.js';
@@ -72,7 +73,7 @@ export function profile(el) {
 //  컨디션 · 자각도 · 수면 · 부상 · 훈련 시간 · 키 · 몸무게 + 경기(상대 · 점수 · 출전 시간 · 골 · 도움 개수 · 평점)
 // 부상 · 휴식으로 쉰 날 (쉬운 쓰기 첫 장에서 고름) — 짧게: 이유 · 한 줄 · 컨디션 · 잠 · 아픈 정도
 export const REST = { injury: '부상', sick: '아파서', rest: '휴식' };
-const RECORD_KEYS = ['date', 'uid', 'name', 'kind', 'condition', 'rpe', 'injury', 'hurt', 'sleep', 'sleepMin', 'bedtime', 'wakeTime', 'sleepQ', 'trainMin', 'absent', 'height', 'weight', 'submitted'];
+const RECORD_KEYS = ['date', 'uid', 'name', 'kind', 'condition', 'rpe', 'injury', 'injuryPart', 'injuryParts', 'hurt', 'hurtTrained', 'sleep', 'sleepMin', 'bedtime', 'wakeTime', 'sleepQ', 'trainMin', 'absent', 'height', 'weight', 'submitted'];
 const MATCH_KEYS = ['opponent', 'type', 'gf', 'ga', 'minutes', 'position', 'rating'];
 // 개인 계정 칸에 올리기: 숫자 기록(+ share 면 일지 글까지)으로 통째로 바꿈 — 보호자가 단 한마디 · 확인 표시는 그대로 둠
 //  (merge 로 올리면 예전에 보여준 글이 남으므로 매번 새로 씀)
@@ -310,7 +311,9 @@ export async function daily(el, _p, date0) {
         <div class="hurt-pick">${[['', '안 다쳤어요'], ['train', '훈련 중 부상'], ['match', '경기 중 부상']].map(([v, t]) => `<label><input type="radio" name="hurt" value="${v}" ${(l.hurt || '') === v ? 'checked' : ''}><span>${t}</span></label>`).join('')}</div>
         <div class="hurt-box" data-hurt-box ${l.hurt ? '' : 'hidden'}>
           <label>언제 다쳤나요<input name="hurtWhen" maxlength="40" value="${esc(l.hurtWhen || '')}" placeholder="예) 전반 20분 · 훈련 30분째 · 경합하다 착지"></label>
-          <p class="muted small">다친 날은 <b>자각도를 쓰지 않아요</b> — 코치님 데이터 분석에서도 이 날 자각도는 빠지고 <b>부상</b>으로 따로 표시돼요. 아래 부상도 · 부상 부위는 꼭 적어 주세요.</p>
+          <h4>다친 뒤 오늘 운동은요? <small class="muted">다쳐도 가볍게 운동했으면 자각도를 적어요</small></h4>
+          <div class="hurt-pick hurt-trained">${[['yes', '운동했어요'], ['no', '운동 안 했어요']].map(([v, t]) => `<label><input type="radio" name="hurtTrained" value="${v}" ${(l.hurtTrained === true ? 'yes' : l.hurtTrained === false ? 'no' : '') === v ? 'checked' : ''}><span>${t}</span></label>`).join('')}</div>
+          <p class="muted small">운동했으면 아래 <b>자각도</b>를 적어요 · 안 했으면 자각도는 빠지고 <b>부상</b>으로 따로 표시돼요. 부상도 · 부상 부위는 꼭 적어 주세요.</p>
         </div></div>
         <div data-rpe-box data-ez="rpe">
         <h4 data-ezq>자각도 <small class="muted">운동 강도를 스스로 느낀 정도 (RPE · 1 매우 쉬움 ~ 10 최대)</small></h4>
@@ -318,7 +321,7 @@ export async function daily(el, _p, date0) {
         </div>
         <div data-ez="inj"><h4>부상도 <small class="muted">0 없음 ~ 10 출전 불가</small></h4>
         ${scale('injury', 11, l.injury ?? 0)}</div>
-        <div data-ez="part"><label data-ezchips="part">부상 부위<input name="injuryPart" value="${esc(l.injuryPart || '')}" placeholder="예) 왼쪽 발목"></label></div>
+        <div data-ez="part">${bodyMapHtml(l.injuryParts || [])}<label>부상 부위 <small class="muted">그림에서 고르면 저절로 적혀요 · 더 적어도 돼요</small><input name="injuryPart" value="${esc(l.injuryPart || '')}" placeholder="예) 왼쪽 발목 · 착지하다 삐끗"></label></div>
       </section>
     </div>
 
@@ -423,9 +426,14 @@ export async function daily(el, _p, date0) {
   const syncHurt = () => {
     const h = form.querySelector('[name=hurt]:checked')?.value || '';
     form.querySelector('[data-hurt-box]').hidden = !h;
-    form.querySelector('[data-rpe-box]').hidden = !!h || benched();
+    const trained = form.querySelector('[name=hurtTrained]:checked')?.value === 'yes';
+    form.querySelector('[data-rpe-box]').hidden = (!!h && !trained) || benched();
   };
-  form.querySelectorAll('[name=hurt]').forEach((r) => r.addEventListener('change', syncHurt));
+  form.querySelectorAll('[name=hurt], [name=hurtTrained]').forEach((r) => r.addEventListener('change', syncHurt));
+  bindBodyMap(form, form.querySelector('[name=injuryPart]')); // 통증 부위 몸 그림
+  // 몸 그림 · 부상 부위는 아플 때만 (부상도 1 이상 · 오늘 다쳤어요) — 예전에 적어 둔 부위가 있으면 늘 보임
+  const syncPart = () => { const sore = +(form.querySelector('[name=injury]:checked')?.value || 0) > 0 || !!form.querySelector('[name=hurt]:checked')?.value || !!form.injuryPart.value.trim(); const pb = form.querySelector('[data-ez="part"]'); if (pb) pb.hidden = el.classList.contains("ez") ? false : !sore; };
+  form.querySelectorAll('[name=injury], [name=hurt]').forEach((r) => r.addEventListener('change', syncPart)); syncPart();
   syncHurt();
   // 경기 출전: 뛰었어요 / 안 뛰었어요에 맞는 칸만 · 전반 + 후반 합계 · 몸 상태의 '경기 시간'도 같은 값
   const halfOf = () => Math.max(5, Math.min(90, +form.m_plen.value || 25));
@@ -687,8 +695,8 @@ export async function daily(el, _p, date0) {
     const PL = parentLinked(); const toParent = !!PL && d.toParent === 'on'; const shareText = d.shareText === 'on'; delete d.toParent; delete d.shareText;
     const data = {
       ...d, date, uid: state.user.uid, name: state.profile.name, ...(PL ? { toParent } : {}), ...(PL || privJ ? { shared: shareText } : {}),
-      condition: +d.condition || null, rpe: d.hurt || (d.kind === 'match' && match.played === false) ? null : +d.rpe || null, injury: +d.injury || 0, goalScore: +d.goalScore || null,
-      hurt: d.hurt || '', hurtWhen: d.hurt ? (d.hurtWhen || '').trim() : '',
+      condition: +d.condition || null, rpe: (d.hurt && d.hurtTrained !== 'yes') || (d.kind === 'match' && match.played === false) ? null : +d.rpe || null, injury: +d.injury || 0, goalScore: +d.goalScore || null,
+      injuryParts: d.injuryParts ? String(d.injuryParts).split('|').filter(Boolean).slice(0, 12) : [], hurt: d.hurt || '', hurtWhen: d.hurt ? (d.hurtWhen || '').trim() : '', hurtTrained: d.hurt ? (d.hurtTrained === 'yes' ? true : d.hurtTrained === 'no' ? false : null) : null,
       sleep: sleepHours(d.bedtime, d.wakeTime), sleepMin: sleepMin(d.bedtime, d.wakeTime), updatedAt: serverTimestamp(),
       ...(hasFeature('wellness') ? {
         trainMin: d.absent ? 0 : d.kind === 'match' ? match.minutes : d.trainMin === '' || d.trainMin == null ? null : +d.trainMin, sleepQ: +d.sleepQ || null, // 경기 날은 출전 시간 그대로
@@ -700,13 +708,15 @@ export async function daily(el, _p, date0) {
       match,
       ...(submit ? { submitted: true, submittedAt: serverTimestamp() } : {}),
     };
-    // 고른 일지만 남김 (다른 쪽은 지움)
-    if (d.kind === 'match') Object.assign(data, { sessions: null, training: null, good: null, improve: null, goalScore: null, learned: null, tomorrow: null });
-    else data.match = null;
+    // 훈련 · 경기 둘 다 남김 (예전엔 고른 쪽만 남기고 다른 쪽을 지워서, 경기 일지를 쓰고 [훈련] 탭에서 저장하면 경기 일지가 사라졌음)
+    // 쓴 게 없는 쪽만 비움
+    const mHas = (m) => m.played != null || m.minutes != null || m.rating || ['good', 'bad', 'learned', 'next', 'felt', 'position'].some((k) => (m[k] || '').trim?.()) || (m.scenes || []).length || (m.goals || []).length || (m.conceded || []).length || (m.assistsMine || []).length;
+    if (d.kind === 'match') Object.assign(data, { sessions: Object.keys(sess).length ? sess : null, training: null, good: null, improve: null, goalScore: null, learned: null, tomorrow: null });
+    else if (!mHas(match)) data.match = null;
     // 쉰 날: 훈련 · 경기 내용 없이 이유 · 한 줄만 (코치 일지 검사 · 데이터실에는 '불참 · 이유'로 보임)
     if (restDay) {
       const why = REST[d.rest] || REST.rest; const note = (d.restNote || '').trim();
-      Object.assign(data, { rest: d.rest || 'rest', restNote: note, absent: true, absentReason: [why, note].filter(Boolean).join(' · '), trainMin: 0, rpe: null, sessions: null, match: null, hurt: '', hurtWhen: '' });
+      Object.assign(data, { rest: d.rest || 'rest', restNote: note, absent: true, absentReason: [why, note].filter(Boolean).join(' · '), trainMin: 0, rpe: null, sessions: null, match: null, hurt: '', hurtWhen: '', hurtTrained: null });
     } else Object.assign(data, { rest: null, restNote: null });
     return { data, PL, toParent, shareText };
   };
@@ -792,7 +802,7 @@ export function dayPageHtml(x, coachView = false, head = '') {
   const body = `${journalHtml(x) ? `<h4>훈련 일지</h4>${journalHtml(x)}` : ''}${matchHtml(x)}`;
   return `${head}<div class="jb-date"><b>${dt.getMonth() + 1}월 ${dt.getDate()}일</b><span>${DOW[dt.getDay()]}요일 · ${dt.getFullYear()}</span>
       <span class="tag ${k === 'match' ? 'solid' : ''}">${k === 'match' ? `경기${x.match?.opponent ? ` vs ${esc(x.match.opponent)}` : ''}` : '훈련'}</span>${x.shared ? '<span class="tag pl-tag">보호자님께 보여줌</span>' : ''}</div>
-    <div class="jb-chips">${jbChip('컨디션', x.condition != null ? `${x.condition}/5` : null)}${jbChip('수면', sl != null ? sleepLong(sl) : null)}${jbChip('자각도', x.rpe != null ? `${x.rpe}/10` : null)}${jbChip(k === 'match' ? '출전' : '훈련 시간', x.match?.played === false ? '안 뜀' : x.match?.minutes != null ? `${x.match.minutes}분${x.match.mins?.length > 1 ? ` <small>(${x.match.mins.join('+')})</small>` : ''}` : x.trainMin != null ? `${x.trainMin}분` : null)}${jbChip('평점', x.match?.rating ? `${x.match.rating}/10` : null)}</div>
+    <div class="jb-chips">${jbChip('컨디션', x.condition != null ? `${x.condition}/5` : null)}${jbChip('수면', sl != null ? sleepLong(sl) : null)}${jbChip('자각도', x.rpe != null ? `${x.rpe}/10` : null)}${jbChip(k === 'match' ? '출전' : '훈련 시간', k !== 'match' ? (x.trainMin != null ? `${x.trainMin}분` : null) : x.match?.played === false ? '안 뜀' : x.match?.minutes != null ? `${x.match.minutes}분${x.match.mins?.length > 1 ? ` <small>(${x.match.mins.join('+')})</small>` : ''}` : x.trainMin != null ? `${x.trainMin}분` : null)}${k !== 'match' && x.match?.minutes != null ? jbChip('경기 출전', `${x.match.minutes}분`) : ''}${jbChip('평점', x.match?.rating ? `${x.match.rating}/10` : null)}</div>
     ${body || '<p class="muted jb-empty">이 날은 몸 상태만 적었어요.</p>'}
     ${x.coachComment ? `<div class="coach-note"><span class="tag solid">${isPersonal() ? '보호자 한마디' : '코치 한마디'}</span><p>${text(x.coachComment)}</p></div>` : ''}
     <div class="row end"><button type="button" class="link-btn small" data-pdf1>이 장 PDF로 저장</button><button type="button" class="link-btn small" data-edit>${coachView ? '이 날 검사 창 열기' : '이 날 일지 열기 (고치기)'}</button></div>`;
@@ -949,7 +959,6 @@ const periodName = (n, i) => (n === 1 ? '경기' : n === 2 ? ['전반', '후반'
 
 // 경기 일지 (코치 보기)
 export function matchHtml(l, coachAns = false) {
-  if (l.kind === 'train') return '';
   const m = l.match || {};
   const has = m.good || m.bad || m.learned || m.next || m.felt || m.rating || m.played != null || m.minutes != null || (m.scenes || []).length || (m.goals || []).length || (m.conceded || []).length || (m.assistsMine || []).length;
   if (!has) return '';
@@ -976,7 +985,6 @@ function askBlock(ask, key, ans, coachAns) {
 // 코치 일지검사 · 미리보기용: 세션 일지를 읽기 좋게
 // coachAns: 코치 화면이면 true → 질문마다 바로 아래에 답변 칸
 export function journalHtml(l, coachAns = false) {
-  if (l.kind === 'match') return '';
   const ss = Object.entries(l.sessions || {}).map(([k, x]) => ({ ...x, _k: k })).filter((x) => x.good || x.hard || x.next || x.focus || x.did || x.ask || (x.pad?.items || []).length); // 쓴 세션만
   if (!ss.length && !l.training && !l.good && !l.improve && !l.goalScore && !l.learned && !l.tomorrow) return '';
   const stars = (n) => (n ? `${'●'.repeat(n)}${'○'.repeat(5 - n)}` : '-');
@@ -1005,9 +1013,10 @@ function bodyGrid(l) {
     ${t('수면', sleepOf(l) != null ? sleepLong(sleepOf(l)) : '-')}
     ${t('취침 · 기상', l.bedtime || l.wakeTime ? `${esc(l.bedtime || '-')} → ${esc(l.wakeTime || '-')}` : null)}
     ${t('수면 질', l.sleepQ ? `${l.sleepQ}<i>/5</i> <em>${esc(SLEEP_Q[l.sleepQ] || '')}</em>` : null)}
-    ${l.hurt ? t('오늘 부상', `${HURT[l.hurt]}${l.hurtWhen ? ` <em>${esc(l.hurtWhen)}</em>` : ''}`, 'hot') : t('자각도 (RPE)', l.absent ? '불참' : l.rpe != null ? `${l.rpe}<i>/10</i>` : '-')}
+    ${l.hurt ? t('오늘 부상', `${HURT[l.hurt]}${l.hurtWhen ? ` <em>${esc(l.hurtWhen)}</em>` : ''}${l.hurtTrained === false ? ' <em>운동 안 함</em>' : ''}`, 'hot') : ''}
+    ${l.hurt && l.rpe == null ? '' : t('자각도 (RPE)', l.absent ? '불참' : l.rpe != null ? `${l.rpe}<i>/10</i>${l.hurt ? ' <em>다친 뒤 운동</em>' : ''}` : '-')}
     ${t(l.kind === 'match' ? '경기 시간' : '훈련 시간', l.absent ? '0<i>분</i>' : l.trainMin != null ? `${l.trainMin}<i>분</i>` : null)}
-    ${t(l.kind === 'match' ? '경기 부하' : '훈련 부하', load != null && !l.hurt ? `${load}<i>RPE×분</i>` : null)}
+    ${t(l.kind === 'match' ? '경기 부하' : '훈련 부하', load != null ? `${load}<i>RPE×분</i>` : null)}
     ${t('부상도', `${l.injury ?? 0}<i>/10</i>${l.injuryPart ? ` <em>${esc(l.injuryPart)}</em>` : ''}`, (l.injury || 0) >= 5 ? 'hot' : '')}
     ${l.absent ? t('운동 불참', esc(l.absentReason || '사유 없음'), 'hot') : ''}
     ${t('키', l.height ? `${l.height}<i>cm</i>` : null)}
@@ -1081,7 +1090,7 @@ export async function journalCheck(el, _p, date0) {
         ${l ? `<div class="jstats">
           <div><small>컨디션</small><b>${l.condition ?? '-'}<i>/5</i></b>${l.condition ? `<span class="dots">${'●'.repeat(l.condition)}${'○'.repeat(5 - l.condition)}</span>` : ''}</div>
           <div><small>수면</small><b>${sleepOf(l) ?? '-'}<i>분</i></b></div>
-          <div class="${l.hurt ? 'hot' : ''}"><small>자각도</small><b>${l.hurt ? '<span class="hurt-tag">부상</span>' : l.rpe ?? '-'}</b></div>
+          <div class="${l.hurt ? 'hot' : ''}"><small>자각도</small><b>${l.hurt && l.rpe == null ? '<span class="hurt-tag">부상</span>' : `${l.rpe ?? '-'}${l.hurt ? ' <span class="hurt-tag">부상</span>' : ''}`}</b></div>
           <div class="${l.injury >= 5 || l.hurt ? 'hot' : ''}"><small>부상</small><b>${l.injury ?? 0}</b>${l.injuryPart ? `<em>${esc(l.injuryPart)}</em>` : ''}</div>
         </div>
         <div class="jmeta"><span class="jbadge ${st[0]}">${st[1]}</span><p class="jwhat">${kind === 'match' ? `<span class="tag solid">경기 일지</span>${l.match?.played === false ? ' <span class="tag">안 뜀</span>' : l.match?.minutes != null ? ` <span class="tag">${l.match.minutes}분 출전</span>` : ''}${asks ? ` <span class="tag warn">질문 ${asks}</span>` : ''}` : `<span class="tag solid">훈련 일지</span>${l.sessions ? ` <span class="tag">세션 ${wrote}</span>` : ''}${asks ? ` <span class="tag warn">질문 ${asks}</span>` : ''}`}</p></div>` : `<p class="muted">아직 오늘 기록을 쓰지 않았어요.</p><div class="jmeta"><span class="jbadge ${st[0]}">${st[1]}</span></div>`}
@@ -1242,7 +1251,7 @@ function pdfPage(x) {
   const sleep = sleepOf(x);
   const body = [x.condition && ['컨디션', `${x.condition} / 5 ${CONDITION[x.condition] ? `(${CONDITION[x.condition]})` : ''}`],
     sleep && ['수면', `${sleepLong(sleep)}${x.bedtime ? ` · ${x.bedtime} ~ ${x.wakeTime || ''}` : ''}`],
-    x.hurt ? ['오늘 부상', `${HURT[x.hurt]}${x.hurtWhen ? ` · ${x.hurtWhen}` : ''}`] : x.rpe && ['운동 강도(RPE)', `${x.rpe} / 10`], x.injury != null && ['통증 · 부상', x.injury ? `${x.injury} / 10` : '없음']].filter(Boolean);
+    x.hurt && ['오늘 부상', `${HURT[x.hurt]}${x.hurtWhen ? ` · ${x.hurtWhen}` : ''}${x.hurtTrained === false ? ' · 운동 안 함' : ''}`], x.rpe && ['운동 강도(RPE)', `${x.rpe} / 10`], x.injury != null && ['통증 · 부상', x.injury ? `${x.injury} / 10` : '없음']].filter(Boolean);
   return `<article class="pdf-page">
     <header class="pdf-head"><span class="pdf-brand">SSAKA MANAGER</span><span>${esc(state.profile?.name || '')}${state.team ? ` · ${esc(state.team.name)}` : ''} · ${todayStr()} 저장</span></header>
     <h1>${isCoach() && x.name ? `${esc(x.name)} · ` : ''}${x.date.slice(0, 4)}년 ${fmtDay(x.date)} · ${k === 'match' ? `경기 일지${x.match?.opponent ? ` vs ${esc(x.match.opponent)}` : ''}` : '훈련 일지'}</h1>

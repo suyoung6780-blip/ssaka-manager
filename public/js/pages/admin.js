@@ -5,7 +5,7 @@ import {
 import { esc, toast, fail, pageHead, fmtDate, CATEGORIES, normCat, confirmBox, modal, emailKey } from '../ui.js';
 import { genTeamCode, planName } from './onboard.js';
 import { ALL_PLANS, plansFor } from '../config.js';
-import { state, go, hooks, compActive, SPACES, spaceKind } from '../store.js';
+import { state, go, hooks, compActive, SPACES, spaceKind, teamPlan, leftText } from '../store.js';
 
 const tabs = (cur) => `<div class="tabs admin-tabs">${[['/admin', '전체 공지'], ['/admin/teams', '전체 팀'], ['/admin/users', '전체 인원']].map(([h, l]) => `<a href="#${h}" class="${h === cur ? 'active' : ''}">${l}</a>`).join('')}</div>`;
 
@@ -83,18 +83,21 @@ const TEAM_FEATURES = [
 
 // ───────── 전체 팀 목록 (운영자) ─────────
 function usage(t) {
-  if (t.comp) {
-    const nm = t.compPlan ? ` · ${planName(t.compPlan)}` : '';
-    if (!t.compUntil) return [`무료 제공${nm} · 평생`, 'comp'];
-    return compActive(t) ? [`무료 제공${nm} ~${fmtDate(t.compUntil)}`, 'comp'] : ['무료 제공 끝남', 'warn'];
-  }
-  if (t.free) return ['무료(시범)', ''];
-  if (t.status === 'pending') return ['결제 대기', 'warn'];
-  const until = t.paidUntil?.toMillis?.() || 0;
-  // 첫 결제 7일 안: 쓰든 안 쓰든 전액 환불 대상 (환불 요청이 오면 여기서 확인)
+  // 앱과 같은 계산(teamPlan) — 결제 · 무료 제공 · 1/7까지 무료 · 체험 · 만료
+  const pl = teamPlan(t); const nm = (id) => (id ? ` · ${planName(id)}` : '');
+  const end = (u) => `${fmtDate(new Date(u - 1))}까지 (${leftText(u)})`;
   const fp = t.firstPaidAt?.toMillis?.() || 0;
   const r7 = fp && Date.now() < fp + 7 * 864e5 ? ` · 첫 결제 7일 전액 환불 ~${fmtDate(new Date(fp + 7 * 864e5))}` : '';
-  return until > Date.now() ? [`유료 ~${fmtDate(t.paidUntil)}${r7}`, ''] : ['만료', 'warn'];
+  if (pl.kind === 'paid') return [`유료${nm(pl.plan)}${pl.cycle === 'year' ? ' · 12개월' : ' · 매달'} · ${end(pl.until)}${r7}`, ''];
+  if (pl.kind === 'comp') return [`무료 제공${nm(pl.plan)} · ${pl.until === Infinity ? '평생' : end(pl.until)}`, 'comp'];
+  if (pl.kind === 'free') {
+    // 베타 중: 무료 표시(free)가 없는 팀은 1월 1일부터 바로 막힘 → 운영자가 확인
+    if (!t.free && !t.trial) return ['무료 표시 없음 · 1/1부터 막힘 (확인 필요)', 'warn'];
+    return [pl.until === Infinity ? '베타 무료 · 2027.01.07까지' : `무료 기간 · ${end(pl.until)}`, ''];
+  }
+  if (pl.kind === 'trial') return [`무료 체험 · ${end(pl.until)}`, ''];
+  if (t.status === 'pending') return ['결제 대기 (체험 이미 씀)', 'warn'];
+  return [pl.until ? `만료 · ${fmtDate(new Date(pl.until - 1))}까지 썼음` : '만료 · 결제 필요', 'warn'];
 }
 
 export async function teams(el) {
@@ -134,8 +137,9 @@ export async function teams(el) {
   const draw = () => {
     el.querySelector('[data-stats]').innerHTML = `
       <div><span>전체 팀</span><strong>${list.length}</strong></div>
-      <div><span>무료(시범)</span><strong>${list.filter((t) => t.free && !compActive(t)).length}</strong></div>
-      <div><span>무료 제공(홍보)</span><strong>${list.filter((t) => compActive(t)).length}</strong></div>
+      ${(() => { const k = (x) => list.filter((t) => teamPlan(t).kind === x).length; const need = list.filter((t) => /확인 필요/.test(usage(t)[0])).length;
+        return `<div><span>유료</span><strong>${k('paid')}</strong></div><div><span>무료 (베타 · 1/7까지)</span><strong>${k('free') - need}</strong></div><div><span>무료 체험</span><strong>${k('trial')}</strong></div>
+          <div><span>무료 제공(홍보)</span><strong>${k('comp')}</strong></div><div><span>만료 · 결제 대기</span><strong>${k('none')}</strong></div>${need ? `<div class="warn"><span>확인 필요 (1/1부터 막힘)</span><strong>${need}</strong></div>` : ''}`; })()}
       <div><span>팀 소속 지도자</span><strong>${sum('coaches')}</strong></div>
       <div><span>팀 소속 선수</span><strong>${sum('players')}</strong></div>
       ${users ? `<div><span>전체 가입자</span><strong>${users.length}</strong><small>팀 없음 ${users.filter((u) => !u.teamId).length}</small></div>` : ''}

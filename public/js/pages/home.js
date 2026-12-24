@@ -2,14 +2,14 @@ import { homeIdpCard, teamStatus, playerIdpCta } from '../proto/idpStatus.js';
 import { seasonDue, seasonPopup } from '../proto/season.js';
 import * as GL from '../proto/goalLog.js'; // 시제품 3.0: 홈에 성장 평가 현황 (팀 기능 proto3일 때만)
 import { homePlayerHero } from '../proto/homeHero.js'; // 시제품 3.0: 선수 홈 맨 위 내 선수 카드
-import { FREE_MODE } from '../config.js';
+import { FREE_MODE, ALL_PLANS } from '../config.js';
 import { viewScene, viewSess } from '../gk3d.js';
 import {
   db, collection, query, where, orderBy, limit, getDocs, doc, getDoc, addDoc, updateDoc, deleteDoc, serverTimestamp,
 } from '../fb.js';
 import { esc, fmtDate, todayStr, fail, toast, modal } from '../ui.js';
 import { createPad } from '../tactic.js';
-import { state, inTeam, isSquad, isCoach, isOwner, teamActive, teamPlan, role, freeMode, hasFeature, isPersonal, spaceKind, seasonOf, curSeason } from '../store.js';
+import { state, inTeam, isSquad, isCoach, isOwner, teamActive, teamPlan, leftDays, leftText, role, freeMode, hasFeature, isPersonal, spaceKind, seasonOf, curSeason } from '../store.js';
 import { feed, onFeed, markAllSeen } from '../news.js';
 
 // 듀얼: 클럽 팀 선수 홈 맨 위 — 개인 계정 연결 상태 (연결됐으면 늘 보이게)
@@ -175,15 +175,34 @@ const helloLines = (t) => { const i = t.indexOf(', '); return i > 0 && i < 16 ? 
 const timeOfDay = (d) => { const h = d.getHours(); return h >= 5 && h < 10 ? 'morning' : h < 16 && h >= 10 ? 'day' : h >= 16 && h < 19 ? 'dusk' : 'night'; };
 
 // 팀 대표에게: 체험 · 무료 기간 · 결제 기간이 곧 끝나면 알림 (7일 전부터)
+// 남은 날 안내 띠 — 얇게 · [✕] 누르면 오늘은 그만 (내일 다시) · 끝나기 2일 안이면 진하게
+const BN_K = (k) => `ssaka-bn:${state.team?.id}:${k}`;
+function slimBanner(k, html, href, strong = false) {
+  try { if (localStorage.getItem(BN_K(k)) === todayStr()) return ''; } catch { /* */ }
+  return `<div class="bn ${strong ? 'strong' : ''}" data-bn="${k}"><a class="bn-a" href="${href}">${html}</a><button type="button" class="bn-x" aria-label="오늘은 그만 보기" title="오늘은 그만 보기">✕</button></div>`;
+}
+document.addEventListener('click', (e) => {
+  const x = e.target.closest?.('.bn-x'); if (!x) return;
+  const b = x.closest('[data-bn]'); try { localStorage.setItem(BN_K(b.dataset.bn), todayStr()); } catch { /* */ }
+  b.remove();
+});
+const daysLeft = (until) => leftDays(until);
+// 체험 · 무료 제공 · 12개월 결제가 7일 안에 끝날 때 (무료 기간 1/7 · 1개월 정기결제는 subNotice 가 따로)
 function planBanner() {
   if (freeMode() || !isOwner()) return '';
-  const pl = teamPlan();
-  if (!['trial', 'free', 'paid', 'comp'].includes(pl.kind) || pl.until === Infinity) return '';
-  if (pl.kind === 'paid' && pl.cycle === 'month') return ''; // 1개월은 정기결제 — 자동 결제 알림(3일 전)이 따로 나옴
-  const d = Math.ceil((pl.until - Date.now()) / 864e5);
+  const pl = teamPlan(); const t = state.team;
+  if (!['trial', 'paid', 'comp'].includes(pl.kind) || pl.until === Infinity) return '';
+  if (pl.kind === 'paid' && pl.cycle === 'month') return '';
+  // 체험: 처음 시작하기 카드가 보이면 거기에 남은 날이 있으니 띠는 안 띄움
+  if (pl.kind === 'trial') {
+    let guide = false;
+    try { guide = isPersonal() ? localStorage.getItem(`ssaka-trial-hide:${t.id}`) !== '1' : !JSON.parse(localStorage.getItem(`ssaka.start.${t.id}`) || '{}').off; } catch { /* */ }
+    if (guide) return '';
+  }
+  const d = daysLeft(pl.until);
   if (d > 7) return '';
-  const what = pl.kind === 'trial' ? '무료 체험' : pl.kind === 'free' ? '무료 기간' : pl.kind === 'comp' ? '무료 제공 기간' : '이용기간';
-  return `<a class="banner plan-banner" href="#/pay">${what}이 <b>${d <= 0 ? '오늘' : `${d}일 뒤`}</b> 끝나요 — 요금제를 골라 ${pl.kind === 'paid' ? '연장' : '결제'}하면 계속 쓸 수 있어요 →</a>`;
+  const what = pl.kind === 'trial' ? '무료 체험' : pl.kind === 'comp' ? '무료 제공 기간' : '이용기간';
+  return slimBanner(`plan-${pl.kind}`, `${what}이 <b>${d <= 0 ? '오늘' : d === 1 ? '내일' : `${d}일 뒤`}</b> 끝나요 (${fmtDate(new Date(pl.until - 1))}까지) · ${pl.kind === 'paid' ? '연장' : '결제'}하면 기록이 끊김 없이 이어져요 →`, '#/pay', d <= 2);
 }
 
 function morningHead(stats = []) {
@@ -283,30 +302,69 @@ async function todoPad(box) {
 }
 
 // 처음 시작하기 3단계 (팀 계정 대표만): 선수 초대 → 일정 · 훈련 → 첫 일지. 한 번 된 단계는 기억 · 다 되거나 닫으면 다시 안 나옴
-function startCard(t, { players, sched, plans, logs }) {
-  if (!t || !isOwner() || spaceKind(t) !== 'team') return '';
-  const K = `ssaka.start.${t.id}`;
-  let mem = {}; try { mem = JSON.parse(localStorage.getItem(K) || '{}'); } catch { /* */ }
-  if (mem.off) return '';
-  const now = { 1: players > 0, 2: sched + plans > 0, 3: logs > 0 };
-  Object.keys(now).forEach((k) => { if (now[k]) mem[k] = 1; });
-  const done = [1, 2, 3].filter((k) => mem[k]).length;
-  if (done === 3) mem.off = 1;
-  try { localStorage.setItem(K, JSON.stringify(mem)); } catch { /* */ }
-  if (mem.off) return '';
-  const steps = [
-    [1, '선수 · 코치 초대하기', '초대 메시지를 카톡방에 보내면, 코드로 들어와요 → 락커룸에서 승인', '<button type="button" class="btn sm" data-startinv>초대 메시지 보내기</button>'],
-    [2, '이번 주 일정 · 훈련 올리기', '스케줄에 훈련 · 경기 날짜를, 훈련장에 그날 훈련을 적어요', '<a class="btn sm ghost" href="#/schedule">스케줄 열기</a>'],
-    [3, '선수 일지 받아 보기', '선수들이 휴대폰으로 <b>오늘 기록</b>을 쓰면 일지검사에 모여요', '<a class="btn sm ghost" href="#/journal-check">일지검사 열기</a>'],
-  ];
-  return `<section class="card start-card"><div class="sc-head"><h3>시작하기 <b>${done} / 3</b></h3><button type="button" class="link-btn small" data-startx>닫기</button></div>
-    <ol>${steps.map(([k, a, b, act]) => `<li class="${mem[k] ? 'ok' : ''}"><i>${mem[k] ? '✓' : k}</i><div><b>${a}</b><small>${b}</small></div>${mem[k] ? '' : act}</li>`).join('')}</ol></section>`;
+// 처음 시작하기 · 체험 안내 (대표만) — 팀 계정 · 지도자 계정. 보호자(개인 계정)는 parentWeek.js trialGuide
+// 한 번 한 단계는 이 기기에 기억 (ssaka.start.{tid}) · 다 하고 체험도 아니면 사라짐 · [이 안내 닫기]
+const START_K = (t) => `ssaka.start.${t.id}`;
+function startMem(t) { try { return JSON.parse(localStorage.getItem(START_K(t)) || '{}'); } catch { return {}; } }
+function startCard(t) {
+  if (!t || !isOwner() || !['team', 'gaffer'].includes(spaceKind(t)) || startMem(t).off) return '';
+  return '<div data-start></div>';
+}
+async function fillStart(el, { players = 0, sched = 0, plans = 0, logs = [] } = {}) {
+  const box = el.querySelector('[data-start]'); const t = state.team;
+  if (!box || !t) return;
+  const gaffer = spaceKind(t) === 'gaffer';
+  const one = (c, ...w) => getDocs(query(collection(db, 'teams', t.id, c), ...w, limit(1))).then((s) => !s.empty).catch(() => false);
+  const mem = startMem(t);
+  let steps;
+  if (gaffer) {
+    const [roster, notes, prog] = await Promise.all([
+      mem[1] ? true : one('roster'), mem[2] ? true : one('rnotes'), mem[3] ? true : one('posts', where('type', '==', 'training')),
+    ]);
+    steps = [
+      [1, '내 선수 넣기', '계정 없는 선수도 이름만 넣으면 돼요', roster, '<a class="link-btn small" href="#/players">하러 가기 ›</a>'],
+      [2, '선수 노트 하나 쓰기', '오늘 한 훈련 · 잘한 점 · 고칠 점 · 다음 과제', notes, '<a class="link-btn small" href="#/players">하러 가기 ›</a>'],
+      [3, '전술보드 그림 · 훈련 프로그램 저장', '그린 훈련은 훈련 프로그램에 모여요', prog, '<a class="link-btn small" href="#/tactics">하러 가기 ›</a>'],
+      [4, '스케줄에 일정 올리기', '훈련 · 경기 날짜를 달력에', sched + plans > 0, '<a class="link-btn small" href="#/schedule">하러 가기 ›</a>'],
+      [5, '선수 리포트 받아 보기', '선수 화면 → [선수 리포트] · 보호자에게 PDF로', !!mem.rep, '<a class="link-btn small" href="#/players">하러 가기 ›</a>'],
+    ];
+  } else {
+    const [prog, checked] = await Promise.all([
+      mem[4] ? true : one('posts', where('type', '==', 'training')),
+      Promise.resolve(mem[5] || logs.some((l) => l.checked || l.coachComment)),
+    ]);
+    steps = [
+      [1, '선수 · 코치 초대하기', '초대 메시지를 카톡방에 보내면 코드로 들어와요 → 락커룸에서 승인', players > 0, '<button type="button" class="link-btn small" data-startinv>초대 메시지 ›</button>'],
+      [2, '이번 주 일정 · 훈련 올리기', '스케줄에 날짜를, 훈련장에 그날 훈련을', sched + plans > 0, '<a class="link-btn small" href="#/schedule">하러 가기 ›</a>'],
+      [3, '선수 일지 받아 보기', '선수가 휴대폰으로 오늘 기록을 쓰면 일지검사에 모여요', logs.length > 0, '<a class="link-btn small" href="#/journal-check">하러 가기 ›</a>'],
+      [4, '전술보드 그림 · 훈련 프로그램 저장', '그린 훈련은 훈련 프로그램에 모여요', prog, '<a class="link-btn small" href="#/tactics">하러 가기 ›</a>'],
+      [5, '일지 검사하고 한마디 남기기', '선수에게 바로 알림이 가요', checked, '<a class="link-btn small" href="#/journal-check">하러 가기 ›</a>'],
+    ];
+  }
+  steps.forEach((x) => { if (x[3]) mem[x[0]] = 1; else if (mem[x[0]]) x[3] = true; });
+  const pl = teamPlan();
+  const trial = pl.kind === 'trial' && Number.isFinite(pl.until);
+  const done = steps.filter((x) => x[3]).length;
+  if (done === steps.length && !trial) mem.off = 1;
+  try { localStorage.setItem(START_K(t), JSON.stringify(mem)); } catch { /* */ }
+  if (mem.off || !box.isConnected) { box.innerHTML = ''; return; }
+  const left = trial ? Math.max(0, leftDays(pl.until)) : null;
+  const price = gaffer ? `<b>가퍼 월 ${ALL_PLANS.find((x) => x.id === 'gaffer').month.toLocaleString()}원</b>` : `선수 수에 맞는 요금제 <b>월 ${ALL_PLANS.find((x) => x.id === 'grassroots').month.toLocaleString()}원부터</b>`;
+  box.innerHTML = `<section class="card tg">
+    <div class="tg-head"><div><span class="eyebrow">${left != null ? `FREE TRIAL · ${left}일 남음` : 'GETTING STARTED'}</span><h3>${left != null ? `무료 체험 ${left}일 남았어요` : '처음 시작하기'}</h3>
+      <p class="muted small">${gaffer ? '아래 다섯 가지를 해 보면 지도자 계정을 어떻게 쓰는지 바로 보여요' : '아래 다섯 가지를 해 보면 팀이 싸카매니저로 어떻게 돌아가는지 바로 보여요'}</p></div>
+      <div class="tg-pct"><b>${done}</b><i>/${steps.length}</i></div></div>
+    <div class="tg-bar"><i style="width:${Math.round((done / steps.length) * 100)}%"></i></div>
+    <ol class="tg-list">${steps.map(([, a, b, ok, act], i) => `<li class="${ok ? 'ok' : ''}"><span class="tg-n">${ok ? '✓' : i + 1}</span><div><b>${a}</b><small>${b}</small></div>${ok ? '' : act || ''}</li>`).join('')}</ol>
+    <div class="tg-foot">${left != null ? `<p class="small">체험이 끝나면 ${price} (출시 기념가). 체험 중 쌓은 기록은 그대로 남아요.</p><a class="btn sm" href="#/pricing">요금 보기</a>` : '<span></span>'}<button type="button" class="link-btn small" data-startx>이 안내 닫기</button></div>
+  </section>`;
+  bindStart(el);
 }
 function bindStart(el) {
   el.querySelector('[data-startinv]')?.addEventListener('click', async () => (await import('./onboard.js')).sendInvite());
   el.querySelector('[data-startx]')?.addEventListener('click', () => {
-    try { const K = `ssaka.start.${state.team.id}`; const m = JSON.parse(localStorage.getItem(K) || '{}'); m.off = 1; localStorage.setItem(K, JSON.stringify(m)); } catch { /* */ }
-    el.querySelector('.start-card')?.remove();
+    try { const m = startMem(state.team); m.off = 1; localStorage.setItem(START_K(state.team), JSON.stringify(m)); } catch { /* */ }
+    el.querySelector('[data-start]')?.replaceChildren();
   });
 }
 
@@ -339,15 +397,29 @@ const KIND = { '/idp': '성장 평가', '/me': '새 시즌', '/notice': '공지'
 async function subNotice(el) {
   const box = el.querySelector('[data-subnote]');
   if (!box || !state.team) return;
+  // 베타 때 만든 무료 팀: 1월 7일까지 무료 · 그 안에 결제하면 끊김 없이
+  const pl = teamPlan();
+  if (pl.kind === 'free' && Number.isFinite(pl.until)) {
+    const last = new Date(pl.until - 1); const left = Math.max(0, leftDays(pl.until));
+    box.outerHTML = slimBanner('free', `<b>${last.getMonth() + 1}월 ${last.getDate()}일까지 무료</b>예요 (${leftText(pl.until)}) · 미리 결제해도 남은 무료 날은 그대로 · 출시 기념가 30% →`, '#/pay', left <= 2) || '';
+    return;
+  }
   try {
     const d = await getDoc(doc(db, 'subs', state.team.id)); const s = d.exists() ? d.data() : null;
-    if (!s || !box.isConnected) return;
+    if (!box.isConnected) return;
+    // 1개월 결제인데 정기결제를 해지했으면 (또는 없으면) 끝나기 7일 전부터 알림
+    if (pl.kind === 'paid' && pl.cycle === 'month' && (!s || s.status === 'off') && daysLeft(pl.until) <= 7) {
+      const d = daysLeft(pl.until);
+      box.outerHTML = slimBanner('plan-end', `이용기간이 <b>${d <= 0 ? '오늘' : d === 1 ? '내일' : `${d}일 뒤`}</b> 끝나요 (${fmtDate(new Date(pl.until - 1))}까지 · 정기결제 해지됨) · 다시 결제하면 이어서 써요 →`, '#/pay', d <= 2) || '';
+      return;
+    }
+    if (!s) return;
     const at = s.nextAt?.toMillis ? s.nextAt.toMillis() : 0;
     const won = (n) => `${(+n || 0).toLocaleString('ko-KR')}원`;
     if (s.status === 'failed') box.outerHTML = `<a class="banner" href="#/pay">정기결제 카드 결제가 안 됐어요 — 카드를 바꾸거나 다시 결제해 주세요 →</a>`;
     else if (s.over && s.status === 'on') box.outerHTML = `<a class="banner" href="#/pay">승인된 인원(선수 ${+s.players || 0}명)이 지금 요금제보다 많아요 — 다음 결제 전에 요금제를 올려 주세요 →</a>`;
     else if (s.status === 'error') box.outerHTML = `<a class="banner" href="#/pay">정기결제 다음 결제 예약을 확인해 주세요 →</a>`;
-    else if (s.status === 'on' && at && at - Date.now() < 3 * 864e5 && at > Date.now()) box.outerHTML = `<a class="banner sub-soon" href="#/pay"><b>${fmtDate(new Date(at))}</b>에 정기결제 ${won(s.price)}이 자동 결제돼요 · 해지 · 카드 바꾸기는 결제 화면에서 →</a>`;
+    else if (s.status === 'on' && at && at - Date.now() < 3 * 864e5 && at > Date.now()) box.outerHTML = slimBanner('sub-soon', `<b>${fmtDate(new Date(at))}</b>에 정기결제 ${won(s.price)}이 자동 결제돼요 · 해지 · 카드 바꾸기는 결제 화면에서 →`, '#/pay') || '';
   } catch { /* 못 읽으면 안 보여 줌 */ }
 }
 
@@ -407,7 +479,7 @@ export async function render(el) {
 
   const stats = [
     ['오늘 일정', todays.length + plans.length ? `${todays.length + plans.length}건` : '없음', '/schedule'],
-    ...(coach ? [['일지 제출', `${submitted.length}/${players.length}`, '/journal-check']] : []),
+    ...(coach && spaceKind() !== 'gaffer' ? [['일지 제출', `${submitted.length}/${players.length}`, '/journal-check']] : []),
     ...(st && st.games ? [[`${year} 시즌`, `${st.w}승 ${st.d}무 ${st.l}패`, '/records']] : []),
   ];
 
@@ -464,7 +536,7 @@ export async function render(el) {
   const head = `${compactHead(stats)}
   ${!teamActive() ? `<div class="banner">팀 이용기간이 만료되었습니다. ${isOwner() ? '<a href="#/pay">연장 결제 →</a>' : '팀 관리자에게 문의하세요.'}</div>` : ''}
   ${planBanner()}
-  ${coach ? startCard(t, { players: players.length, sched: schedAll.length, plans: wPlans.length, logs: (logs7 || []).length }) : ''}
+  ${coach ? startCard(t) : ''}
   ${isOwner() ? '<div data-subnote></div>' : ''}
   ${!coach && waitingN ? `<a class="banner wait-banner" href="#/locker">입장 승인 대기 <b>${waitingN}명</b> — 락커룸에서 승인해 주세요 →</a>` : ''}`;
   const bottom = `<div class="home-grid two">${inTeam() ? '<div data-feed></div>' : '<div></div>'}${noticeCard}</div>
@@ -478,7 +550,8 @@ export async function render(el) {
     <div class="home-grid two cd-grid" data-desk>${deskSkeleton().split('</section>').slice(0, 2).join('</section>')}</section></div>
     ${weekCard}
     ${bottom}`;
-    subNotice(el); mountFeed(el); bindStart(el); scrollWeek(el);
+    subNotice(el); mountFeed(el); scrollWeek(el);
+    fillStart(el, { players: players.length, sched: schedAll.length, plans: wPlans.length, logs: logs7 || [] });
     todoPad(el.querySelector('[data-todo]'));
     // 모은 경기: 최근 7일 경기 일지 중 아직 기록실에 안 올린 것 (기록실에서 뺀 것은 빼고)
     let gathered = 0;
@@ -521,9 +594,9 @@ export async function render(el) {
 // ───────── 개인 계정 · 보호자 홈: 아이 연결 상태 + 자주 쓰는 곳 ─────────
 async function parentHome(el) {
   const t = state.team;
-  el.innerHTML = `${morningHead()}${isOwner() ? '<div data-subnote></div>' : ''}<div data-feed></div><div data-pbody class="muted small">불러오는 중…</div>`;
+  el.innerHTML = `${morningHead()}${planBanner()}${isOwner() ? '<div data-subnote></div>' : ''}<div data-feed></div><div data-pbody class="muted small">불러오는 중…</div>`;
   startClock(el);
-  subNotice(el); mountFeed(el); bindStart(el);
+  subNotice(el); mountFeed(el);
   let kids = []; let code = ''; let shared = [];
   try {
     const [ms, bill, sh] = await Promise.all([getDocs(collection(db, 'teams', t.id, 'members')), getDoc(doc(db, 'teams', t.id, 'private', 'billing')),
@@ -554,7 +627,7 @@ async function parentHome(el) {
   const sharedCard = `<section class="card p-shared"><div class="card-head"><h3>선수가 보여 준 일지 <small class="muted">${shared.length}</small></h3></div>
     ${shared.length ? `<ul class="list">${shared.map((x) => `<li data-sj="${esc(x.id)}"><div><strong>${esc(x.date.slice(5).replace('-', '.'))} · ${x.kind === 'match' ? `경기${x.match?.opponent ? ` vs ${esc(x.match.opponent)}` : ''}` : '훈련'}</strong><small>${x.coachComment ? `내 한마디: ${esc(x.coachComment.slice(0, 40))}` : '읽고 한마디 남기기'}</small></div><span class="muted small">열기 ›</span></li>`).join('')}</ul>`
       : '<p class="muted small">일지 글은 선수만 봐요. 선수가 일지마다 <b>보호자님께 보여주기</b>를 켜면 여기에 보여요. 컨디션 · 수면 · 경기 기록 같은 숫자는 데이터실 · 기록실에서 늘 볼 수 있어요.</p>'}</section>`;
-  el.querySelector('[data-pbody]').outerHTML = `${link}${kid ? sharedCard : ''}
+  el.querySelector('[data-pbody]').outerHTML = `<div data-tg></div>${link}${kid ? '<div data-pw></div>' : ''}${kid ? sharedCard : ''}
     <div class="tiles">${go2.map(([h, e, n, d]) => `<a class="tile" href="#${h}"><span class="eyebrow">${e}</span><h3>${n}</h3><p>${d}</p></a>`).join('')}</div>`;
   el.querySelectorAll('[data-sj]').forEach((li) => (li.onclick = async () => {
     const x = shared.find((y) => y.id === li.dataset.sj); if (!x) return;
@@ -569,5 +642,10 @@ async function parentHome(el) {
       try { await updateDoc(doc(db, 'teams', t.id, 'logs', x.id), { coachComment: m.el.querySelector('[data-cc]').value.trim() }); m.close(); toast('한마디를 남겼어요. 선수 일지에 보여요.'); parentHome(el); } catch (e) { fail(e); }
     };
   }));
+  // 우리 아이 이번 주 · 이번 달 (선수 기록으로 저절로) + 처음 14일 체험 안내
+  import('../parentWeek.js').then(async (W) => {
+    const logs = kid ? await W.parentWeekCard(el.querySelector('[data-pw]'), { kid, onPdf: () => import('../report.js').then((r) => r.reportModal(kid.id, kid.name)) }) : [];
+    await W.trialGuide(el.querySelector('[data-tg]'), { kid, logs: logs || [] });
+  }).catch(() => {});
   el.querySelector('[data-pcopy]')?.addEventListener('click', () => (navigator.clipboard?.writeText(code) || Promise.reject()).then(() => toast('보호자 코드를 복사했어요.'), () => toast(`보호자 코드: ${code}`)));
 }

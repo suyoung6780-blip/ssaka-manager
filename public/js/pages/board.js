@@ -9,6 +9,7 @@ import {
 import { STORAGE_ENABLED } from '../config.js';
 import { state, isCoach } from '../store.js';
 import { createPad, formationData } from '../tactic.js';
+import { autoDraft } from '../drafts.js';
 
 const TYPES = {
   meeting: { en: 'MEETING ROOM', ko: '미팅룸', desc: '미팅 자료', files: true, dated: true },
@@ -162,6 +163,7 @@ function renderSchedule(body, all, refresh) {
       } catch (err) { fail(err); }
     });
     const form = body.querySelector('.sched-add');
+    const ad = form ? autoDraft(form, `${state.team.id}/sched-add`, { skip: ['date'], label: '쓰다 만 스케줄을 불러왔어요' }) : null;
     if (form) form.onsubmit = async (e) => {
       e.preventDefault();
       const d = formData(form);
@@ -170,6 +172,7 @@ function renderSchedule(body, all, refresh) {
           type: 'schedule', date: d.date, time: d.time, kind: d.kind, group: d.group.trim(), title: d.title.trim(), place: d.place.trim(), body: d.body,
           authorUid: state.user.uid, authorName: state.profile.name, createdAt: serverTimestamp(),
         });
+        ad?.clear();
         toast('스케줄을 추가했습니다.');
         refresh();
       } catch (err) { fail(err); }
@@ -318,6 +321,7 @@ function editor(type, p, refresh) {
   });
 
   const form = m.el.querySelector('form');
+  const ad = autoDraft(form, `${state.team.id}/${type}/${p.id || 'new'}`, { skip: ['lname', 'lurl', 'files'] });
   form.onsubmit = async (e) => {
     e.preventDefault();
     const btn = form.querySelector('button.btn');
@@ -346,6 +350,7 @@ function editor(type, p, refresh) {
       if (p.id) await updateDoc(doc(col, p.id), { ...data, updatedAt: serverTimestamp(), updatedBy: state.profile.name });
       else await addDoc(col, { ...data, authorUid: state.user.uid, authorName: state.profile.name, createdAt: serverTimestamp() });
       pad?.clearDraft();
+      ad.clear();
       m.close();
       toast('저장했습니다.');
       refresh();

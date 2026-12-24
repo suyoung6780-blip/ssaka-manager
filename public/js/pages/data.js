@@ -132,7 +132,7 @@ function analyze(p, byKey, to) {
 
   // 부상 위험
   const hurt7 = d7.filter((l) => l.hurt);
-  if (hurt7.length) add('risk', `최근 7일 <b>${hurt7.map((l) => `${md(l.date)} ${l.hurt === 'match' ? '경기' : '훈련'} 중 부상`).join(' · ')}</b>${hurt7[0].injuryPart ? ` (${esc(hurt7[0].injuryPart)})` : ''}`, '다친 날 자각도는 분석에서 뺐어요. 복귀 전까지 상태를 매일 확인해 주세요', 2);
+  if (hurt7.length) add('risk', `최근 7일 <b>${hurt7.map((l) => `${md(l.date)} ${l.hurt === 'match' ? '경기' : '훈련'} 중 부상`).join(' · ')}</b>${hurt7[0].injuryPart ? ` (${esc(hurt7[0].injuryPart)})` : ''}`, '다친 날은 운동했을 때만 자각도를 넣었어요. 복귀 전까지 상태를 매일 확인해 주세요', 2);
   const maxInj = Math.max(0, ...inj7);
   const painDays = inj7.filter((v) => v >= 3).length;
   if (maxInj >= 5) add('risk', `최근 7일 부상도 최고 <b>${maxInj}</b>${part ? ` (${esc(part)})` : ''}`, '훈련 참여 여부를 확인하고, 필요하면 쉬게 하거나 치료를 권해요', 2);
@@ -317,7 +317,7 @@ function numTable(dates, mine, mets, logs, coach) {
     <tbody>${rows.map(([d, l]) => `<tr>
       <td>${md(d)}</td>
       ${mets.map(([k, , , tone]) => {
-        if (k === 'rpe' && l.hurt) return '<td class="hot">부상</td>';
+        if (k === 'rpe' && l.hurt && l.rpe == null) return '<td class="hot">부상</td>';
         if (k === 'rpe' && l.absent) return '<td class="muted">불참</td>';
         const v = val(l, k);
         const bad = (tone === 'bad' && v >= 5) || (k === 'condition' && v != null && v <= 2) || (k === 'sleep' && v != null && v < 360);

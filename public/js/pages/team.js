@@ -8,7 +8,7 @@ import { state, isCoach, isOwner, hasFeature, go, seatLimit, SPACES, spaceKind, 
 import * as GL from '../proto/goalLog.js';
 import * as SEA from '../proto/season.js';
 import { createPad, formationData, is8 } from '../tactic.js';
-import { keepDraft, fillFields, draftStrip } from '../drafts.js';
+import { keepDraft, fillFields, draftStrip, autoDraft } from '../drafts.js';
 
 const tcol = (...p) => collection(db, 'teams', state.team.id, ...p);
 const tdoc = (...p) => doc(db, 'teams', state.team.id, ...p);
@@ -235,8 +235,8 @@ export async function locker(el) {
       ]);
     })()}
     ${isCoach() && !isPersonal() ? SEA.seasonPassCard(group('player')) : ''}
-    ${waiting.length ? `<section class="card wait-box"><h3>입장 승인 대기 <small>${waiting.length}명</small></h3>
-      <p class="muted small">팀 코드로 들어왔거나 다른 팀에서 이적해 온 사람이에요. 우리 팀 선수 · 지도자가 맞는지 확인하고 승인해 주세요. 승인 전에는 팀 내용을 볼 수 없어요.
+    ${waiting.length ? `<section class="card wait-box"><h3>${isPersonal() ? '연결 승인 대기' : '입장 승인 대기'} <small>${waiting.length}명</small></h3>
+      <p class="muted small">${isPersonal() ? '보호자 코드로 연결을 신청한 선수예요. 우리 아이 계정이 맞는지 확인하고 승인해 주세요.' : '팀 코드로 들어왔거나 다른 팀에서 이적해 온 사람이에요. 우리 팀 선수 · 지도자가 맞는지 확인하고 승인해 주세요. 승인 전에는 팀 내용을 볼 수 없어요.'}
         만 14세 미만은 보호자 동의 내용도 확인해 주세요.</p>
       ${lim ? `<p class="small">${esc(lim.name)}${isPersonal() ? '' : ' 요금제'} 남은 자리 — 선수 <b>${Math.max(0, lim.player - group('player').length)}명</b> · 지도자 <b>${Math.max(0, lim.coach - group('coach').length)}명</b></p>` : ''}
       <ul class="list">${waiting.map((m) => `<li><div><strong>${esc(m.name)} <span class="tag">${esc(roleName(m.role))}</span>${m.transferFrom ? ` <span class="tag solid">이적 · ${esc(m.transferFromName || '')}에서</span>` : ''}${m.under14 ? ' <span class="tag warn">만 14세 미만</span>' : ''}</strong>
@@ -670,6 +670,9 @@ export async function records(el) {
     const getEv = glEd ? GL.mountEditor(glEd, m.events || [], [...players].sort(byName)) : null;
     f.querySelectorAll('.picks:not(.gl-ed) [data-add]').forEach((b) => (b.onclick = () => b.previousElementSibling.insertAdjacentHTML('beforeend', pickRow())));
     f.addEventListener('click', (e) => { if (e.target.matches('[data-rm]')) e.target.parentElement.remove(); });
+    // 임시저장: 득점자 · 도움 줄까지 (골 장면 그림은 저장할 때만 남음)
+    const pickNow = () => Object.fromEntries(['scorers', 'assists'].map((k) => [k, [...f.querySelectorAll(`[data-key="${k}"] .pick`)].map((r) => ({ uid: r.querySelector('select').value, goals: r.querySelector('input').value }))]));
+    const ad = autoDraft(f, `${state.team.id}/match/${m.id || (note ? `g-${m.date}-${m.opponent || ''}` : 'new')}`, { extra: { get: pickNow, set: (x) => ['scorers', 'assists'].forEach((k) => { const box = f.querySelector(`[data-key="${k}"] [data-rows]`); if (box && x?.[k]) box.innerHTML = x[k].map((r) => pickRow({ uid: r.uid, goals: r.goals })).join(''); }) } });
     md.el.querySelector('[data-del]')?.addEventListener('click', async () => {
       if (!(await confirmBox('경기 기록을 삭제할까요?'))) return;
       try { await deleteDoc(tdoc('matches', m.id)); md.close(); records(el); } catch (err) { fail(err); }
@@ -687,6 +690,7 @@ export async function records(el) {
       try {
         if (m.id) await updateDoc(tdoc('matches', m.id), data);
         else await addDoc(tcol('matches'), { ...data, createdAt: serverTimestamp() });
+        ad.clear();
         md.close();
         records(el);
       } catch (err) { fail(err); }
@@ -768,13 +772,14 @@ async function playerRecords(el) {
         <div class="row end">${r.id ? '<button type="button" class="btn ghost" data-del>삭제</button>' : ''}<button class="btn">저장</button></div>
       </form>`);
     const f = m.el.querySelector('form');
+    const ad = autoDraft(f, `${state.team.id}/pmatch/${r.id || 'new'}`);
     f.onsubmit = async (e) => {
       e.preventDefault();
       const d = formData(f); const n = (v) => (v === '' || v == null ? null : +v);
       const data = { personal: true, uid, date: d.date, opponent: d.opponent.trim(), matchType: d.matchType, gf: n(d.gf), ga: n(d.ga), minutes: n(d.minutes), rating: n(d.rating), myGoals: n(d.myGoals) ?? 0, myAssists: n(d.myAssists) ?? 0, memo: d.memo.trim() };
       try {
         if (r.id) await updateDoc(tdoc('matches', r.id), data); else await addDoc(tcol('matches'), { ...data, createdAt: serverTimestamp() });
-        m.close(); toast('저장했어요.'); playerRecords(el);
+        ad.clear(); m.close(); toast('저장했어요.'); playerRecords(el);
       } catch (err) { fail(err); }
     };
     m.el.querySelector('[data-del]')?.addEventListener('click', async () => {

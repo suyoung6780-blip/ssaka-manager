@@ -510,6 +510,20 @@ async function playerView(el, uid, ym = NOW()) {
         const r = tr.querySelector('[data-reason]'); r.hidden = +b.dataset.s === +tr.dataset.ps && !r.value; if (!r.hidden && +b.dataset.s !== +tr.dataset.ps) r.focus();
       }));
     });
+    // 임시저장: 피드백 · 목표 추천 · 점수 · 바꾼 이유 (확정 전에 나가도 이 기기에 남음)
+    const DK = `ssaka-draft:auto/${state.team.id}/idpc/${cur.id}`;
+    const fb = box.querySelector('[data-fb]'); const gt = box.querySelector('[data-gtext]'); const gs = box.querySelector('[data-gab]');
+    const snapC = () => ({ at: Date.now(), fb: fb.value, gt: gt.value, gab: gs.value, rows: Object.fromEntries([...rev.querySelectorAll('tr[data-ab]')].map((tr) => [tr.dataset.ab, [tr.querySelector('[data-s].on')?.dataset.s || '', tr.querySelector('[data-reason]').value]])) });
+    try {
+      const sv = JSON.parse(localStorage.getItem(DK) || 'null');
+      if (sv && Date.now() - sv.at < 30 * 864e5) {
+        fb.value = sv.fb ?? fb.value; gt.value = sv.gt ?? gt.value; if (sv.gab != null) gs.value = sv.gab;
+        Object.entries(sv.rows || {}).forEach(([ab, [sc, rs]]) => { const tr = rev.querySelector(`tr[data-ab="${ab}"]`); if (!tr) return; if (sc) tr.querySelectorAll('[data-s]').forEach((x) => x.classList.toggle('on', x.dataset.s === sc)); const r = tr.querySelector('[data-reason]'); r.value = rs || ''; if (rs) r.hidden = false; });
+        box.querySelector('[data-confirm]').insertAdjacentHTML('beforebegin', '<p class="ad-bar"><span>확정 전에 쓰던 내용을 불러왔어요</span></p>');
+      }
+    } catch { /* */ }
+    let dt = null; const keepC = () => { clearTimeout(dt); dt = setTimeout(() => { try { localStorage.setItem(DK, JSON.stringify(snapC())); } catch { /* */ } }, 500); };
+    box.addEventListener('input', keepC); box.addEventListener('change', keepC); rev.addEventListener('click', () => setTimeout(keepC, 0));
     box.querySelector('[data-confirm]').onclick = async () => {
       const scores = {}; const reasons = {}; let miss = null;
       rev.querySelectorAll('tr[data-ab]').forEach((tr) => {
@@ -523,6 +537,7 @@ async function playerView(el, uid, ym = NOW()) {
       const gab = box.querySelector('[data-gab]').value;
       try {
         await confirmDoc(cur, scores, reasons, { feedback: box.querySelector('[data-fb]').value.trim(), goalHint: gab ? { ab: gab, text: box.querySelector('[data-gtext]').value.trim() } : null });
+        clearTimeout(dt); try { localStorage.removeItem(DK); } catch { /* */ }
         toast('확정했어요. 선수 화면에도 바로 보여요.'); refreshIdpFlag(true); playerView(el, uid, ym);
       } catch (e) { fail(e); }
     };

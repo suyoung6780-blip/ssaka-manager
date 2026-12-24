@@ -6,6 +6,7 @@ import { esc, text, toast, fail, formData, modal, confirmBox, todayStr, pageHead
 import { state, isCoach } from '../store.js';
 import { createPad } from '../tactic.js';
 import { trainingTabs, loadPrograms, present } from './training.js';
+import { autoDraft } from '../drafts.js';
 
 const DOW = ['일', '월', '화', '수', '목', '금', '토'];
 const fmtDay = (s) => { const d = new Date(`${s}T00:00`); return `${d.getMonth() + 1}월 ${d.getDate()}일 (${DOW[d.getDay()]})`; };
@@ -186,6 +187,9 @@ function planEditor(p, programs, refresh) {
     if (!row.querySelector('[data-desc]').value && prog.points) row.querySelector('[data-desc]').value = prog.points;
   });
 
+  // 임시저장: 훈련 순서 줄까지 (이 기기에)
+  const rowsNow = () => [...list.querySelectorAll('.brow')].map((r) => ({ programId: r.querySelector('[data-prog]').value, name: r.querySelector('[data-name]').value, min: r.querySelector('[data-min]').value, desc: r.querySelector('[data-desc]').value }));
+  const ad = autoDraft(form, `${state.team.id}/daily/${p.id || 'new'}`, { extra: { get: rowsNow, set: (rows) => { list.innerHTML = (rows.length ? rows : [{}]).map(blockRow).join(''); } } });
   form.onsubmit = async (e) => {
     e.preventDefault();
     const d = formData(form);
@@ -203,6 +207,7 @@ function planEditor(p, programs, refresh) {
       if (p.id) await updateDoc(doc(col, p.id), { ...data, updatedAt: serverTimestamp(), updatedBy: state.profile.name });
       else await addDoc(col, { ...data, authorUid: state.user.uid, authorName: state.profile.name, createdAt: serverTimestamp() });
       dailySel = data.date;
+      ad.clear();
       m.close();
       toast('저장했습니다.');
       refresh();
@@ -296,6 +301,7 @@ function noteEditor(n, dayPlans, refresh) {
       ${NOTE_FIELDS.map(([k, l]) => `<label>${l}<textarea name="${k}" rows="${k === 'done' ? 3 : 2}">${esc(k === 'done' ? prefill : n[k] || '')}</textarea></label>`).join('')}
       <div class="row end"><button class="btn">저장</button></div>
     </form>`, { wide: true });
+  const ad = autoDraft(m.el.querySelector('form'), `${state.team.id}/cnote/${n.id || 'new'}`);
   m.el.querySelector('form').onsubmit = async (e) => {
     e.preventDefault();
     const d = formData(e.target);
@@ -304,6 +310,7 @@ function noteEditor(n, dayPlans, refresh) {
       if (n.id) await updateDoc(doc(col, n.id), { ...d, updatedAt: serverTimestamp() });
       else await addDoc(col, { ...d, authorUid: state.user.uid, authorName: state.profile.name, createdAt: serverTimestamp() });
       noteSel = d.date;
+      ad.clear();
       m.close();
       toast('저장했습니다.');
       refresh();

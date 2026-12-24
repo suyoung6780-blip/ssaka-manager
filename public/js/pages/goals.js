@@ -6,6 +6,7 @@ import {
   esc, text, toast, fail, formData, modal, confirmBox, todayStr, pageHead, empty, options, avatar,
 } from '../ui.js';
 import { state, isCoach, isPersonal } from '../store.js';
+import { autoDraft } from '../drafts.js';
 
 // 개인 계정(보호자 + 선수)에서는 '팀 목표' 대신 보호자가 선수와 함께 정하는 '선수 목표' — 분야 · 예시도 선수에게 맞게
 const TEAM_CATS = ['결과 · 성적', '경기력', '기술 · 전술', '체력', '태도 · 팀문화'];
@@ -285,6 +286,7 @@ function teamEditor(g, refresh) {
     sum(); f.elements.target.focus();
   }));
   sum();
+  const ad = autoDraft(f, `${state.team.id}/goal-team/${g.id || 'new'}`);
   m.el.querySelector('[data-del]')?.addEventListener('click', async () => {
     if (!(await confirmBox('이 목표를 삭제할까요?'))) return;
     try { await deleteDoc(gdoc(g.id)); m.close(); refresh(); } catch (e) { fail(e); }
@@ -301,6 +303,7 @@ function teamEditor(g, refresh) {
     try {
       if (g.id) await updateDoc(gdoc(g.id), data);
       else await addDoc(gcol(), { ...data, status: 'doing', ownerUid: state.user.uid, ownerName: state.profile.name, createdAt: serverTimestamp() });
+      ad.clear();
       m.close();
       toast('저장했습니다.');
       refresh();
@@ -396,6 +399,7 @@ function myEditor(g, refresh) {
     sum();
   });
   drawPresets(); sum();
+  const ad = autoDraft(f, `${state.team.id}/goal-my/${g.id || 'new'}`);
   m.el.querySelector('[data-del]')?.addEventListener('click', async () => {
     if (!(await confirmBox('이 목표를 지울까요?'))) return;
     try { await deleteDoc(gdoc(g.id)); m.close(); refresh(); } catch (e) { fail(e); }
@@ -407,6 +411,7 @@ function myEditor(g, refresh) {
     try {
       if (g.id) await updateDoc(gdoc(g.id), data);
       else await addDoc(gcol(), { ...data, status: 'doing', progress: 0, ownerUid: state.user.uid, ownerName: state.profile.name, createdAt: serverTimestamp() });
+      ad.clear();
       m.close();
       toast(g.id ? '저장했어요.' : '목표를 올렸어요! 화이팅');
       refresh();
