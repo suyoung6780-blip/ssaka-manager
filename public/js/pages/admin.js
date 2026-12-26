@@ -19,7 +19,7 @@ export async function page(el) {
   const free = teams.filter((t) => t.free).length;
 
   el.innerHTML = `${pageHead('ADMIN', '운영자')}${tabs('/admin')}
-    <p class="lead">여기서 쓴 공지는 <strong>모든 팀 · 모든 사용자</strong>(지도자 · 선수, 팀 없는 사람 포함)의 화면 맨 위에 뜹니다. 사용자는 닫을 수 없고, 여기서 <b>공지 내리기</b>를 눌러야 사라져요.</p>
+    <p class="lead">여기서 쓴 공지는 <strong>모든 팀 · 모든 사용자</strong>(지도자 · 선수, 팀 없는 사람 포함)의 화면 맨 위에 뜹니다. 사용자는 [✕]로 제목 한 줄로 접을 수 있어요 (그 기기에서 그 공지만 · 공지 내용을 바꿔 다시 띄우면 다시 펼쳐져요). 완전히 없애려면 여기서 <b>공지 내리기</b>.</p>
     <div class="admin-stats">
       <div><span>전체 팀</span><strong>${teams.length}</strong></div>
       <div><span>무료(시범) 팀</span><strong>${free}</strong></div>

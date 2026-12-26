@@ -269,7 +269,11 @@ export async function locker(el) {
     try {
       await updateDoc(tdoc('members', b.dataset.gok), { approved: true, approvedBy: state.profile.name, approvedAt: serverTimestamp() });
       toast('승인했어요. 이제 팀 내용을 볼 수 있어요.'); locker(el);
-    } catch (e) { fail(e); }
+    } catch (e) {
+      // 그 사이 신청을 취소했거나 다른 지도자가 이미 거절함 → 목록만 새로
+      if (e?.code === 'not-found' || /No document to update/.test(String(e?.message))) { toast('신청을 취소한 사람이에요. 목록을 새로 불러왔어요.'); locker(el); return; }
+      fail(e);
+    }
   }));
   el.querySelectorAll('[data-grole]').forEach((b) => (b.onclick = () => changeRole(waiting.find((m) => m.id === b.dataset.grole))));
   el.querySelectorAll('[data-gno]').forEach((b) => (b.onclick = async () => {

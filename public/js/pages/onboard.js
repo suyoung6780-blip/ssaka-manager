@@ -602,6 +602,7 @@ export async function unlinkParent() {
 
 export function joinTeam(el) {
   if (state.team && state.member) return go('/');
+  if (!state.profile) return go('/'); // 프로필(계정 유형)을 아직 안 정함 → 먼저 프로필 · 카톡 안 브라우저에서 로그인이 풀린 경우도
   el.innerHTML = `${pageHead('JOIN TEAM', '팀 코드로 입장')}
   <form class="card narrow">
     <p class="muted">팀 대표 지도자에게 받은 10자리 팀 코드를 입력하세요. (보호자에게 받은 <b>보호자 코드</b>도 여기에) <strong>대문자 · 소문자를 구분</strong>합니다. ${ROLES[state.profile.role]} 계정으로 입장합니다.</p>
@@ -612,6 +613,7 @@ export function joinTeam(el) {
   const form = el.querySelector('form');
   form.onsubmit = async (e) => {
     e.preventDefault();
+    if (!state.user || !state.profile) { toast('로그인이 풀렸어요. 다시 로그인한 뒤 코드를 넣어 주세요.'); go('/'); return; } // 카톡 안 브라우저에서 가끔
     const code = form.code.value.replace(/\s/g, '');
     if (!/^[A-Za-z0-9]{10}$/.test(code)) return toast('팀 코드는 영문 · 숫자 10자리입니다.');
     try {
@@ -628,6 +630,7 @@ export function joinTeam(el) {
         ${kind === 'personal' ? '<label class="chk pl-agree"><input type="checkbox" data-agree> <span>[필수] 내 컨디션 · 수면 · 자각도 · 부상(아픈 부위) · 경기 기록(숫자)을 보호자가 보는 데 동의해요 <small class="muted">(건강 정보 포함 · 일지 글은 내가 보여주기를 켠 것만)</small></span></label>' : ''}
         <div class="row end"><button class="btn" data-ok>${kind === 'personal' ? '연결하기' : '입장하기'}</button></div>`);
       m.el.querySelector('[data-ok]').onclick = async () => {
+        if (!state.user || !state.profile) { m.close(); toast('로그인이 풀렸어요. 다시 로그인한 뒤 코드를 넣어 주세요.'); go('/'); return; }
         if (kind === 'personal' && !m.el.querySelector('[data-agree]')?.checked) { toast('보호자가 볼 기록 범위에 동의해야 연결할 수 있어요.'); return; }
         try {
           await setDoc(doc(db, 'teams', teamId, 'members', state.user.uid), {
