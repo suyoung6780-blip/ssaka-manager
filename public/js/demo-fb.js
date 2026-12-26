@@ -435,6 +435,8 @@ if (QS.get('sub')) {
   Object.assign(store.get('teams/T1'), { free: false, plan: 'pro', planCycle: 'month', paidUntil: Timestamp.fromMillis(nx) });
   seed('subs/T1', { uid: U, plan: 'pro', price: 44900, status: QS.get('sub'), card: '신한카드 · 1234', nextAt: QS.get('sub') === 'on' ? Timestamp.fromMillis(nx) : null, note: QS.get('sub') === 'failed' ? '잔액 부족' : '', startedAt: Timestamp.fromMillis(Date.now() - 28 * 864e5) });
 }
+// 체험 모드에도 전체 공지 예시 (✕ 로 숨기기 보기)
+if (LOCAL && !store.has('system/notice')) seed('system/notice', { on: true, level: 'info', title: '1월 1일부터 정식 서비스 · 지금 계정은 1월 7일까지 무료', body: '체험 모드 예시 공지예요.\n오른쪽 ✕ 를 누르면 제목 한 줄로 접혀요.' });
 if (QS.get('space') === 'gaffer') Object.assign(store.get('teams/T1'), { kind: 'gaffer', hidden: true, name: '김코치 지도자 계정', category: '지도자 계정' });
 // 지도자 계정 > 내 선수 예시 (계정 없는 레슨 선수 5명 · 레슨 노트)
 if (QS.get('space') === 'gaffer' && !store.has('teams/T1/roster/r1')) {
