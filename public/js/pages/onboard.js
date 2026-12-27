@@ -1,7 +1,7 @@
 import {
   auth, db, collection, doc, getDoc, getDocs, setDoc, addDoc, updateDoc, serverTimestamp, writeBatch,
 } from '../fb.js';
-import { PAY_TEST, FREE_MODE, PLANS, ALL_PLANS, LEGEND, WONDERKID, CYCLES, planPrice, TRIAL_DAYS, DEMO_PLAN, LAUNCH, plansFor } from '../config.js';
+import { PAY_TEST, FREE_MODE, PAID_FROM, PLANS, ALL_PLANS, LEGEND, WONDERKID, CYCLES, planPrice, TRIAL_DAYS, DEMO_PLAN, LAUNCH, plansFor } from '../config.js';
 import {
   esc, toast, fail, formData, options, pageHead, modal, confirmBox, fmtDate, CATEGORIES, normCat, ROLES,
 } from '../ui.js';
@@ -56,10 +56,13 @@ export function codeModal(code, title, kind = spaceKind()) {
 
 // 무료 체험은 한 아이디(이메일)당 한 번 — trials/{이메일} (규칙과 같은 열쇠)
 const trialKey = () => (auth.currentUser?.email || '').toLowerCase() || state.user.uid;
-const trialUsed = async () => { if (FREE_MODE || auth.demo) return false; try { return (await getDoc(doc(db, 'trials', trialKey()))).exists(); } catch { return false; } };
+// 자정(1/1 0시)을 넘겨 화면을 그대로 열어 둔 채 만들어도 맞게: 누르는 순간 시각으로 다시 판단
+const freeNow = () => FREE_MODE && Date.now() < +new Date(PAID_FROM);
+const trialUsed = async () => { if (freeNow() || auth.demo) return false; try { return (await getDoc(doc(db, 'trials', trialKey()))).exists(); } catch { return false; } };
 
 // 팀 · 팀 코드 · 대표 지도자 입장을 한 번에 (하나라도 실패하면 전부 취소)
 async function makeTeam(info) {
+  const FREE = freeNow();
   const usedTrial = await trialUsed();
   const teamRef = doc(collection(db, 'teams'));
   let code = '';
@@ -70,8 +73,8 @@ async function makeTeam(info) {
   if (!code) throw new Error('팀 코드를 만들지 못했습니다. 다시 시도해 주세요.');
   const b = writeBatch(db);
   // 새 팀: 베타는 무료 · 유료 전환 뒤엔 14일 체험 (이미 체험했으면 결제 대기로 만들고 바로 결제 화면)
-  b.set(teamRef, { ...info, ...(FREE_MODE ? { status: 'active', free: true } : usedTrial ? { status: 'pending' } : { status: 'active', trial: true }) });
-  if (!FREE_MODE && !usedTrial) b.set(doc(db, 'trials', trialKey()), { teamId: teamRef.id, uid: state.user.uid, createdAt: serverTimestamp() });
+  b.set(teamRef, { ...info, ...(FREE ? { status: 'active', free: true } : usedTrial ? { status: 'pending' } : { status: 'active', trial: true }) });
+  if (!FREE && !usedTrial) b.set(doc(db, 'trials', trialKey()), { teamId: teamRef.id, uid: state.user.uid, createdAt: serverTimestamp() });
   b.set(doc(db, 'teamCodes', code), { teamId: teamRef.id, createdAt: serverTimestamp() });
   b.set(doc(db, 'teams', teamRef.id, 'private', 'billing'), { code, issuedAt: serverTimestamp() });
   b.set(doc(db, 'teams', teamRef.id, 'members', state.user.uid), {
@@ -82,11 +85,11 @@ async function makeTeam(info) {
   await loadContext();
   hooks.updateShell();
   // 다음 화면으로 넘어간 뒤에 띄움 (화면이 바뀔 때 열린 창을 닫으므로) — 유료 모드면 바로 요금제 고르기로
-  const next = FREE_MODE ? '/' : '/pay';
+  const next = FREE ? '/' : '/pay';
   if (info.kind === 'gaffer') { toast('지도자 계정을 만들었어요.'); go(next); return; } // 혼자 쓰는 계정이라 코드 안내 없음
   if (location.hash === `#${next}`) { go(next); setTimeout(() => codeModal(code, undefined, info.kind || 'team'), 0); return; }
   const kind = info.kind || 'team';
-  window.addEventListener('hashchange', () => setTimeout(() => codeModal(code, FREE_MODE ? undefined : usedTrial ? `${SPACES[kind].code}가 만들어졌어요 · 결제하면 바로 쓸 수 있어요` : `${SPACES[kind].code}가 만들어졌어요 · ${TRIAL_DAYS}일 무료 체험 시작`, kind), 0), { once: true });
+  window.addEventListener('hashchange', () => setTimeout(() => codeModal(code, FREE ? undefined : usedTrial ? `${SPACES[kind].code}가 만들어졌어요 · 결제하면 바로 쓸 수 있어요` : `${SPACES[kind].code}가 만들어졌어요 · ${TRIAL_DAYS}일 무료 체험 시작`, kind), 0), { once: true });
   go(next);
 }
 
