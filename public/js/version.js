@@ -1,10 +1,25 @@
 // 홈페이지 버전 — 무료 시범 운영 중은 0.9 베타, 유료 정식 출시 때 1.0
 // 하루에 한 번만 올림: 같은 날 여러 번 올려도 그 날 버전 하나에 묶음 (0.9 → 0.9.1 → 0.9.2 …, 유료 정식 출시 때 1.0)
 // 올릴 때마다 그 날 묶음에 [파트, 한 줄 요약]으로 — 파트당 한 줄, 짧고 쉬운 말로 (같은 파트면 그 줄에 합침)
-export const VERSION = { no: '0.9.30', tag: '베타' };
+// 1월 1일 0시(정식 유료 시작 · config.js PAID_FROM 과 같은 시각)가 되면 저절로 v1.0 · 그 전엔 0.9.31 베타
+const V1_AT = +new Date('2027-01-01T00:00:00+09:00');
+const IS_V1 = Date.now() >= V1_AT;
+export const VERSION = IS_V1 ? { no: '1.0', tag: '' } : { no: '0.9.31', tag: '베타' };
 export const versionLabel = () => `v${VERSION.no}${VERSION.tag ? ` ${VERSION.tag}` : ''}`;
 
-export const CHANGELOG = [
+const ALL_CHANGELOG = [
+  {
+    date: '2027-01-01', ver: '1.0', from: V1_AT,
+    items: [
+      ['정식 출시', '싸카매니저 정식 서비스 시작 — 새 팀 · 계정은 14일 무료 체험 · 베타 때 만든 팀은 1월 7일까지 무료 · 출시 기념가 30%는 계속'],
+    ],
+  },
+  {
+    date: '2026-12-27', ver: '0.9.31',
+    items: [
+      ['요금', '12월 31일 밤에 화면을 열어 둔 채 1월 1일 0시를 넘겨 팀 · 계정을 만들어도 오류 없이 체험으로 만들어지게 · 1월 1일 0시에 버전 표시가 v1.0으로 저절로 바뀜'],
+    ],
+  },
   {
     date: '2026-12-26', ver: '0.9.30',
     items: [
@@ -325,3 +340,5 @@ export const CHANGELOG = [
     ],
   },
 ];
+// 정해진 날이 된 항목만 보여 줌 (from: 그 시각부터)
+export const CHANGELOG = ALL_CHANGELOG.filter((c) => !c.from || Date.now() >= c.from);
