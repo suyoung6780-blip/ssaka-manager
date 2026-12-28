@@ -59,6 +59,7 @@ const L = {
 };
 // 정리한 기능 (2026-11-13): 예전 주소 · 즐겨찾기로 오면 안내만 (저장된 기록은 그대로 남아 있음)
 const gone = (name) => (el) => { el.innerHTML = `${pageHead('NOTICE', name)}<section class="card"><p><b>${esc(name)}</b> 기능은 정리했어요. 더 많이 쓰는 기능에 집중하려고 메뉴에서 뺐어요.</p><p class="muted small">적어 둔 내용은 지워지지 않고 남아 있어요. 다시 필요하시면 운영자 문의로 알려 주세요.</p><div class="row"><a class="btn" href="#/">홈으로</a><a class="btn ghost" href="#/support">운영자 문의</a></div></section>`; };
+const GAFFER_OFF = ['/gamemodel', '/training', '/meeting']; // 지도자 계정에서 뺀 메뉴
 const routes = [
   ['/login', authPages.login, 'public'],
   ['/signup', authPages.signup, 'public'],
@@ -277,6 +278,8 @@ async function routeInner() {
     return privacy.approvalWait($('#view'));
   }
   if (!allowed(r.guard)) return go('/');
+  // 지도자 계정: 선수에게 보여 주는 메뉴(게임모델 · 훈련장 · 미팅룸)는 없음 — 주소로 바로 와도 홈으로
+  if (inTeam() && spaceKind() === 'gaffer' && GAFFER_OFF.includes(r.pattern)) return go('/');
 
   if (!$('.shell')) renderShell();
   startNews();
@@ -353,7 +356,7 @@ function navItems() {
   const solo = inTeam() && spaceKind() === 'gaffer'; // 지도자 계정: 혼자 쓰니까 선수 · 팀 메뉴는 빼고
   sec('TEAM', inTeam() ? (solo ? [['/schedule', '스케줄']] : [['/notice', '공지사항'], ['/schedule', '스케줄'], ...(squad ? [['/locker', '락커룸']] : [])]) : []);
   sec('PLAYERS', solo && coach ? [['/players', '내 선수']] : []); // 지도자 계정: 이름만 넣은 선수 · 레슨 노트
-  sec('TRAINING', squad ? [['/gamemodel', '게임모델'], ['/training', '훈련장'], ...(coach ? [['/tactics', '전술보드']] : []), ...(hasFeature('proto3') ? [['/analysis', '영상룸']] : []), ['/meeting', '미팅룸']] : []);
+  sec('TRAINING', squad ? [['/gamemodel', '게임모델'], ['/training', '훈련장'], ...(coach ? [['/tactics', '전술보드']] : []), ...(hasFeature('proto3') ? [['/analysis', '영상룸']] : []), ['/meeting', '미팅룸']].filter(([h]) => !(solo && GAFFER_OFF.includes(h))) : []); // 지도자 계정: 전술보드 · 영상룸만
   sec('MATCH', squad ? [['/records', '기록 · 분석']] : []);
   sec('GROWTH', squad && !solo ? [[growthTabs()[0][0], '성장'], ...(coach ? [['/journal-check', '일지검사']] : [])] : []);
   sec('MY', [['/me', '프로필']]);
@@ -382,9 +385,9 @@ function renderShell() {
     <aside class="search-panel" id="search-panel"></aside>
     <div class="scrim"></div>
   </div>`;
-  $$('[data-toggle]').forEach((b) => (b.onclick = () => $('.shell').classList.toggle(b.dataset.toggle)));
+  const loadTeams = social.searchPanel($('#search-panel')); // 팀 목록은 돋보기를 눌렀을 때만 읽음
+  $$('[data-toggle]').forEach((b) => (b.onclick = () => { $('.shell').classList.toggle(b.dataset.toggle); if (b.dataset.toggle === 'search-open' && $('.shell').classList.contains('search-open')) loadTeams(); }));
   $('.scrim').onclick = () => $('.shell').classList.remove('nav-open', 'search-open');
-  social.searchPanel($('#search-panel'));
   loadBanner($('#sys-notice')); // 운영자 전체 공지
 }
 
@@ -443,7 +446,7 @@ function updateShell(path = location.hash.slice(1) || '/') {
 document.addEventListener('click', (e) => {
   if (!e.target.closest?.('[data-ver]')) return;
   modal(`<span class="eyebrow">UPDATES</span><h2>업데이트 내역 <small class="muted">${versionLabel()}</small></h2>
-    <p class="muted small">지금은 무료로 시험 운영하는 <b>베타</b>예요. 유료 정식 출시 때 1.0이 돼요.</p>
+    <p class="muted small">${FREE_MODE ? '지금은 무료로 시험 운영하는 <b>베타</b>예요. 2027년 1월 1일 정식 출시 때 1.0이 돼요.' : '2027년 1월 1일 정식 서비스를 시작했어요.'}</p>
     <div class="ver-list">${CHANGELOG.map((c) => `<section><div class="ver-h"><b>v${esc(c.ver)}</b><small>${esc(c.date.replace(/-/g, '.'))}</small></div>
       <ul>${c.items.map((x) => (Array.isArray(x) ? `<li class="ver-it"><b>${esc(x[0])}</b><span>${esc(x[1])}</span></li>` : `<li>${esc(x)}</li>`)).join('')}</ul></section>`).join('')}</div>`);
 });

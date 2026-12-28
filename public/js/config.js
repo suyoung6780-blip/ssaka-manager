@@ -19,7 +19,7 @@ export const PAY_TEST = false; // 2026-11-19 KG이니시스 카드사 심사 완
 // ③ 요금제 — api/pay.py 의 PLANS 와 반드시 같은 값이어야 합니다 (서버가 금액을 다시 확인)
 //    인원은 '승인된' 팀원 기준. 연 이용권 = 10개월 값으로 12개월 (365일)
 export const PLANS = [
-  { id: 'gaffer', name: '가퍼', sub: '지도자 1인', players: 0, coaches: 1, month: 14900, list: 21900, note: '선수 없이 지도자 혼자 — 내 선수(이름만 넣어 20명 · 선수 노트 · 선수 리포트) · 작전판 · 훈련 프로그램 · 영상룸(선수 영상 · 경기 영상) · 게임모델 · 미팅룸 · 기록실 · 분석실' },
+  { id: 'gaffer', name: '가퍼', sub: '지도자 1인', players: 0, coaches: 1, month: 14900, list: 21900, note: '선수 없이 지도자 혼자 — 내 선수(이름만 넣어 20명 · 선수 노트 · 선수 리포트) · 작전판 · 훈련 프로그램 · 영상룸(선수 영상 · 경기 영상) · 기록실 · 분석실' },
   { id: 'grassroots', name: '그래스루츠', sub: '레슨 · 소그룹', players: 10, coaches: 1, month: 19900, list: 28900 },
   { id: 'rising', name: '넌리그', sub: '작은 팀', players: 30, coaches: 3, month: 29900, list: 42900 },
   { id: 'pro', name: '챔피언십', sub: '가장 많이 써요', players: 50, coaches: 6, month: 44900, list: 64900, best: true },
@@ -62,8 +62,12 @@ export const ADMIN_EMAILS = ['suyoung6780@gmail.com'];
 // ⑦ 개인정보 처리방침 — 보호책임자 연락처 · 시행일 (바꾸면 처리방침 화면에 바로 반영)
 // 개인정보처리방침: 바꿀 때는 notice(공지일) · effective(시행일, 공지 7일 뒤) · changes(바뀌는 내용)를 같이 — 시행일 전까지 방침 맨 위 · 맨 아래 링크에 '개정 예정' 안내
 export const PRIVACY = {
-  officer: '유수영 (대표)', email: 'suyoung6780@gmail.com', effective: '2026-11-05', notice: '2026-10-29',
-  changes: ['결제 처리 위탁 업체: 토스페이먼츠(주) → (주)케이지이니시스 · 코리아포트원 주식회사(포트원)', '유료 이용권 결제 때 구매자 휴대폰 번호를 받아요 (결제 확인 · 영수증 안내, 결제사에 전달)'],
+  officer: '유수영 (대표)', email: 'suyoung6780@gmail.com', effective: '2027-01-04', notice: '2026-12-28',
+  changes: [
+    '건강 정보를 볼 수 있는 사람(7항) · 개인 기록 접근 제한(10항)에, 선수가 연결 · 동의한 개인 계정 보호자를 4항과 같게 적었어요 (보는 범위는 그대로예요)',
+    '이용 목적(2항)에 유료 이용권 결제 · 정기결제 · 환불 처리를 넣었어요',
+    '이용 목적(2항)에 지도자 계정 ‘내 선수’(지도자가 직접 넣는 선수 정보 · 선수 노트 · 선수 리포트)를 넣었어요',
+  ],
 };
 
 // ⑧ 파일 저장소(Cloud Storage) — Firebase Blaze 요금제에서만 켤 수 있음.
