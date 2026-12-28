@@ -44,14 +44,14 @@ async function historyOf(id) {
 
 export async function page(el, params = {}) {
   state.cleanup.push(() => dropIdpMemo()); // 성장 평가에서 쓰거나 고친 것은 나가면 첫 화면 · 메뉴 점에 바로
-  if (!hasFeature('proto3')) { el.innerHTML = empty('IDP 시제품은 이 팀에서 아직 켜지지 않았어요.'); return; }
+  if (!hasFeature('proto3')) { el.innerHTML = empty('성장 평가는 이 팀에서 아직 켜지지 않았어요.'); return; }
   ptab = 'sum';
   try { const t = sessionStorage.getItem('ssaka.idp.tab'); if (t) { sessionStorage.removeItem('ssaka.idp.tab'); ptab = t; } } catch { /* */ } // 홈 '시즌 기록 보기' 등에서 바로 그 칸
   if (!isCoach()) { if (params.uid && params.uid !== state.user.uid) { go('/idp'); return; } return playerView(el, state.user.uid); }
   return params.uid ? playerView(el, params.uid) : coachView(el);
 }
 
-const banner = () => `<details class="p3-note"><summary>시제품 3.0 · 1차 시험용 문항이에요</summary><p>문항 은행: 능력치 · 포지션 · 성장마다 10개 (한 달 기본 45문항 · 전체 80문항) — 이 문항만으로 능력을 정확히 잰다고 보지 않아요 · 템플릿 ${I.TPL_VER} · 경기 기록 수로 점수가 자동으로 오르지 않아요</p></details>`;
+const banner = () => ''; // 예전 '시제품 · 시험용 문항' 안내는 뺌 (미완성처럼 보여서)
 
 // ───────── 코치: 팀 전체 ─────────
 // 코치 화면: 탭 3개 — 선수 카드 (오버롤) · 월별 (제출 · 검토) · 데이터 (평균 · 강점 · 부족 · 변화)
@@ -291,7 +291,7 @@ async function playerView(el, uid, ym = NOW()) {
         ${posItems.length ? `<ul class="p3-bars">${posItems.map(([id, l]) => barRow(id, l, last, series)).join('')}</ul>` : '<p class="muted small">포지션 묶음을 고르면 보여요.</p>'}</section>
       <section class="card p3-card"><h3>성장 영역 <small class="muted">축구 능력치와 따로 봐요</small></h3>
         <ul class="p3-bars">${I.GROWTH.map((g) => barRow(g.id, g.l, last, conf)).join('')}</ul>
-        <p class="muted small">신체(스피드 · 체력)는 자기평가보다 측정값(예: 30m 달리기)이 정확해서 이번 시제품에서는 묻지 않아요.</p></section>
+        <p class="muted small">신체(스피드 · 체력)는 자기평가보다 측정값(예: 30m 달리기)이 정확해서 여기서는 묻지 않아요.</p></section>
     </div>
     <section class="card p3-card"><h3>월별 기록 <small class="muted">같은 포지션 묶음 · 같은 템플릿(${I.TPL_VER})의 확정 점수만 이어요</small></h3>${chartSvg(series, hex)}${monthTable(series, hex, links)}</section>
     </div>

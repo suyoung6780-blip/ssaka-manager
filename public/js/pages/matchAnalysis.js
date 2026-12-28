@@ -328,8 +328,7 @@ export async function matchStudio(el, post, { canEdit, files, sample = false }) 
       <div class="st-title"><strong>${esc(post.title)}</strong><small>경기 영상 · ${esc([post.opponent && `vs ${post.opponent}`, post.date].filter(Boolean).join(' · '))}</small></div>
       <div class="st-actions"><span class="muted small" data-saved></span>${canEdit ? '<button class="btn ghost sm" data-full title="영상 · 단축키 · 경기장 · 자세히 칸을 한 화면에 (Esc로 나가기)">전체화면으로 기록</button><button class="btn ghost sm" data-del>삭제</button><button class="btn sm" data-savebtn>저장</button>' : ''}</div></header>
     ${sample ? '<div class="banner sample-banner">예시 리포트예요 — 코치님이 영상을 보며 단축키로 직접 기록하면(전반 · 후반 · 킥오프 · 결과 · 발 · 번호) 이렇게 한 장으로 정리돼요. 위 [전체 · 전반 · 후반]도 눌러 보세요.</div>' : ''}
-    ${P ? '<div class="banner p3-banner"><b>시제품 3.0</b> 이 팀에만 켜 둔 시험 기능이 있어요 — 목적별 템플릿 · 빠른 기록 · 실행 취소 · 선수 연결 · <b>AI 후보 (실험)</b> · 작업 시간 재기</div>' : ''}
-    <nav class="tabs admin-tabs ma-tabs">${[...(canEdit ? [['tag', '기록하기']] : [['check', '체크 포인트']]), ...(P ? [['review', 'AI 후보 (실험)']] : []), ['formation', '포메이션'], ['report', '리포트']].map(([k, l]) => `<a href="javascript:void 0" data-tab="${k}">${l}</a>`).join('')}</nav>
+    <nav class="tabs admin-tabs ma-tabs">${[...(canEdit ? [['tag', '기록하기']] : [['check', '체크 포인트']]), ...(P ? [['review', 'AI 후보']] : []), ['formation', '포메이션'], ['report', '리포트']].map(([k, l]) => `<a href="javascript:void 0" data-tab="${k}">${l}</a>`).join('')}</nav>
     <div class="ma-body">
       <div class="ma-video" ${canEdit ? '' : 'hidden'}>
         ${vsrc ? `<div class="ma-vwrap"><video playsinline preload="auto" crossorigin="anonymous" src="${esc(vsrc)}"></video>${canEdit ? '<div class="ma-status" data-status></div>' : ''}</div>
@@ -694,7 +693,7 @@ export async function matchStudio(el, post, { canEdit, files, sample = false }) 
     const cs = cands(); const ok = cs.filter((c) => c.state === 'ok').length; const no = cs.filter((c) => c.state === 'no').length;
     const sc = work.scan; const src = scanSrc();
     panel.innerHTML = `
-      <div class="banner p3-warn"><b>실험 기능</b> 실제 유소년 경기에서 정확도가 검증되지 않았어요. AI 후보는 <b>리포트에 들어가지 않고</b>, 코치님이 맞다고 고른 것만 기록이 돼요.</div>
+      <div class="banner p3-warn"><b>참고용</b> AI 후보는 틀릴 수 있어요. AI 후보는 <b>리포트에 들어가지 않고</b>, 코치님이 맞다고 고른 것만 기록이 돼요.</div>
       ${p3Bar()}
       <section class="card p3-card"><h4>1. 영상 확인 <small class="muted">촬영 환경 · 분석할 수 있는지</small></h4>${probeHtml(sc?.probe)}
         ${src ? `<div class="row"><button type="button" class="btn sm ${sc?.probe ? 'ghost' : ''}" data-p3probe>${sc?.probe ? '다시 확인' : '영상 확인하기'}</button></div>` : '<p class="muted small p3-why">내 컴퓨터 영상 파일(또는 mp4 주소)로 연 경기만 확인할 수 있어요. 유튜브 · 비메오 · Veo 링크는 영상을 직접 읽을 수 없어요.</p>'}</section>

@@ -32,7 +32,7 @@ export async function sendInvite(t = state.team, code = '') {
   if (!code) return toast('코드를 아직 못 불러왔어요. 팀 관리에서 코드를 확인해 주세요.');
   const site = 'https://www.ssakamanager.co.kr';
   const text = kind === 'personal'
-    ? `[싸카매니저] ${t.childName || t.name} 선수 개인 계정 연결 안내\n1) ${site} 에서 '선수'로 가입해요\n2) 프로필 › 개인 계정 연결하기에 보호자 코드를 넣어요\n보호자 코드: ${code} (대문자 · 소문자 구분)`
+    ? `[싸카매니저] ${t.childName || t.name} 선수 개인 계정 연결 안내\n1) ${site} 에서 '선수'로 가입해요\n2) 홈 › 코드로 입장에 보호자 코드를 넣어요 (클럽 팀에 이미 있으면 프로필 › 개인 계정 연결하기)\n보호자 코드: ${code} (대문자 · 소문자 구분)`
     : `[싸카매니저] ${t.name} 팀에 초대합니다\n1) ${site} 에서 가입해요 (선수는 '선수', 코치는 '지도자')\n2) 홈 › 코드로 입장에 팀 코드를 넣어요\n팀 코드: ${code} (대문자 · 소문자 구분)\n팀 대표가 승인하면 바로 시작이에요.`;
   if (navigator.share && matchMedia('(pointer: coarse)').matches) { try { await navigator.share({ title: '싸카매니저 초대', text }); return; } catch (e) { if (e?.name === 'AbortError') return; } }
   (navigator.clipboard?.writeText(text) || Promise.reject()).then(() => toast('초대 메시지를 복사했어요. 카톡방에 붙여 넣어 보내 주세요.'), () => toast(`복사가 안 돼요 — 코드: ${code}`));
@@ -84,8 +84,8 @@ async function makeTeam(info) {
   await b.commit();
   await loadContext();
   hooks.updateShell();
-  // 다음 화면으로 넘어간 뒤에 띄움 (화면이 바뀔 때 열린 창을 닫으므로) — 유료 모드면 바로 요금제 고르기로
-  const next = FREE ? '/' : '/pay';
+  // 다음 화면으로 넘어간 뒤에 띄움 (화면이 바뀔 때 열린 창을 닫으므로) — 무료 · 14일 체험은 홈으로, 체험을 이미 쓴 아이디(결제 대기)만 요금제 고르기로
+  const next = (FREE || !usedTrial) ? '/' : '/pay';
   if (info.kind === 'gaffer') { toast('지도자 계정을 만들었어요.'); go(next); return; } // 혼자 쓰는 계정이라 코드 안내 없음
   if (location.hash === `#${next}`) { go(next); setTimeout(() => codeModal(code, undefined, info.kind || 'team'), 0); return; }
   const kind = info.kind || 'team';
@@ -169,9 +169,9 @@ export const planLine = (pl = teamPlan()) => {
 };
 // 요금표 (요금 안내 · 결제 화면 같이 씀)
 // only: 이 요금제만 (개인 계정 결제 = 원더키드만)
-const wasTag = (list) => `<small class="plan-was"><s>정식 ${list}</s><b>${LAUNCH.off}% 할인</b></small>`;
+const wasTag = (list) => `<small class="plan-was">정식 가격(예정) ${list}<b>출시 기념가</b></small>`;
 const was = (p, cycle) => (p.list ? wasTag(won(p.list * CYCLES[cycle].mult)) : '');
-const launchNote = () => `<p class="plan-launch"><b>출시 기념가 ${LAUNCH.off}% 할인</b> — ${LAUNCH.until ? `${LAUNCH.until.replace(/-/g, '.')}까지` : '출시 기념 기간 동안'} 가입한 팀(개인 계정)은 <b>연장해도 계속 이 가격</b>이에요. 기간이 끝나면 새로 가입하는 팀부터 정식 가격이 적용돼요.</p>`;
+const launchNote = () => `<p class="plan-launch"><b>출시 기념가</b> — ${LAUNCH.until ? `${LAUNCH.until.replace(/-/g, '.')}까지` : '지금'} 가입한 팀(개인 계정)은 <b>연장해도 계속 이 가격</b>이에요. 정식 가격(예정)은 출시 기념가를 마친 뒤 새로 가입하는 팀부터 적용되며, 마치기 <b>30일 전</b>에 알려 드려요.</p>`;
 function planCards(cycle, pick, need, only = null) {
   const demo = FREE_MODE ? `<div class="plan-card demo t-demo"><span class="plan-badge">지금</span><b class="plan-name">${DEMO_PLAN.name}</b><small class="plan-sub">${DEMO_PLAN.sub}</small>
     <strong class="plan-price">${DEMO_PLAN.price}</strong><small class="plan-save">모든 팀 · 결제 없이</small>
@@ -266,7 +266,7 @@ export function pricing(el) {
         <li><b>12개월 요금제는 한 번만 결제돼요</b> (자동으로 다시 결제되지 않아요). 10개월 값이라 두 달이 무료인 셈이에요.</li>
         <li>결제는 KG이니시스(포트원 결제 연동)로 안전하게 처리돼요 (신용 · 체크카드).</li>
         <li>결제하지 않아도 팀 기록은 지워지지 않아요. 다시 결제하면 그대로 이어서 써요.</li>
-        <li>환불은 <a href="#/refund">환불정책</a>을 따라요 — 처음 결제는 7일 안이면 썼든 안 썼든 전액 환불돼요 (한 번만).</li>
+        <li>환불은 <a href="#/refund">환불정책</a>을 따라요 — 처음 결제는 7일 안이면(미리 결제했으면 이용 시작일부터 7일) 썼든 안 썼든 전액 환불돼요 (한 번만).</li>
       </ul>
       <div class="row">${state.user ? (state.team ? '<a class="btn" href="#/pay">우리 팀 결제하기</a>' : '<a class="btn" href="#/team/new">팀 만들고 무료 체험</a>') : '<a class="btn" href="#/signup">가입하고 무료 체험</a>'}<a class="btn ghost" href="#/refund">환불정책</a></div>
     </section>`;
@@ -338,8 +338,8 @@ export async function pay(el) {
         <input type="tel" inputmode="numeric" autocomplete="tel" maxlength="13" placeholder="010-1234-5678" data-paytel value="${esc(payTel)}"></label>
       <label class="pay-agree"><input type="checkbox" data-agree> <span>[필수] 결제 내용 · <a href="#/terms" target="_blank">이용약관</a> · <a href="#/refund" target="_blank">환불정책</a>을 확인했고 동의합니다</span></label>
       ${isSub ? `<label class="pay-agree sub-agree"><input type="checkbox" data-subagree> <span>[필수] <b>정기결제에 동의합니다.</b> 오늘 ${c ? won(c.price) : ''}이 결제되고, 그 뒤 <b>매달 같은 날${c ? ` (다음: ${fmtDate(new Date(next))})` : ''} 같은 금액이 등록한 카드로 자동 결제</b>돼요. 이 화면에서 언제든 해지할 수 있고, 해지해도 이미 낸 기간은 끝까지 써요.</span></label>
-      <p class="muted small">정기결제 — 처음에 카드를 한 번 등록하면 매달 자동으로 결제돼요. 결제 3일 전에 홈에서 알려 드려요. 처음 결제는 7일 안이면 썼든 안 썼든 전액 환불돼요 (한 번만).</p>`
-    : '<p class="muted small">12개월은 한 번만 결제돼요 — 자동으로 다시 결제되지 않아요. 처음 결제는 7일 안이면 썼든 안 썼든 전액 환불돼요 (한 번만).</p>'}
+      <p class="muted small">정기결제 — 처음에 카드를 한 번 등록하면 매달 자동으로 결제돼요. 결제 3일 전에 홈에서 알려 드려요. 처음 결제는 7일 안이면(미리 결제했으면 이용 시작일부터 7일) 썼든 안 썼든 전액 환불돼요 (한 번만).</p>`
+    : '<p class="muted small">12개월은 한 번만 결제돼요 — 자동으로 다시 결제되지 않아요. 처음 결제는 7일 안이면(미리 결제했으면 이용 시작일부터 7일) 썼든 안 썼든 전액 환불돼요 (한 번만).</p>'}
       <button type="button" class="btn full" data-paybtn ${c ? '' : 'disabled'}>${!c ? '요금제를 골라 주세요' : isSub ? `월 ${won(c.price)} 정기결제 시작 (카드 등록)` : `${won(c.price)} 결제하기`}</button>
       ${PAY_TEST ? '<p class="muted small center">테스트 모드 — 실제로 돈이 나가지 않아요.</p>' : ''}
     </section>`}

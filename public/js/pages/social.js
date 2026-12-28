@@ -15,7 +15,7 @@ export function searchPanel(el) {
     <div class="search-head"><span class="eyebrow">TEAM SEARCH</span><h3>팀 검색</h3></div>
     <input type="search" placeholder="팀 이름 검색" data-q>
     <div class="chips wrap" data-cats>${['전체', ...CATEGORIES].map((c) => `<button class="chip ${c === cat ? 'active' : ''}" data-cat="${c}">${c}</button>`).join('')}</div>
-    <ul class="team-results" data-results><li class="muted">불러오는 중…</li></ul>`;
+    <ul class="team-results" data-results><li class="muted">검색칸이나 종류를 누르면 팀 목록이 나와요.</li></ul>`;
 
   const draw = () => {
     const list = (teamCache || [])
@@ -25,16 +25,25 @@ export function searchPanel(el) {
       <li><a href="#/teams/${t.id}"><span class="cat">${esc(normCat(t.category))}</span><strong>${esc(t.name)}</strong>
       <span class="lock"></span></a></li>`).join('') : '<li class="muted">검색 결과가 없습니다.</li>';
   };
-  el.querySelector('[data-q]').oninput = (e) => { q = e.target.value.trim().toLowerCase(); draw(); };
+  // 팀 목록은 돋보기(팀 검색)를 열거나 검색칸 · 종류를 눌렀을 때만 한 번 읽음 — 앱 열 때마다 모든 팀을 읽지 않게 (Firebase 읽기 한도)
+  let loading = false;
+  const load = () => {
+    if (teamCache) { draw(); return; }
+    if (loading) return;
+    loading = true;
+    el.querySelector('[data-results]').innerHTML = '<li class="muted">불러오는 중…</li>';
+    getDocs(query(collection(db, 'teams'), where('status', '==', 'active')))
+      .then((s) => { teamCache = s.docs.map((d) => ({ id: d.id, ...d.data() })).filter((t) => !t.hidden || (t.id === state.team?.id && !t.kind)); draw(); }) // 숨긴 팀(심사 · 시험용)은 목록에 안 나옴 · 지도자 계정 · 개인 계정은 자기 것도 안 나옴
+      .catch((e) => { loading = false; fail(e); });
+  };
+  el.querySelector('[data-q]').onfocus = load;
+  el.querySelector('[data-q]').oninput = (e) => { q = e.target.value.trim().toLowerCase(); if (teamCache) draw(); else load(); };
   el.querySelectorAll('[data-cat]').forEach((b) => (b.onclick = () => {
     cat = b.dataset.cat;
     el.querySelectorAll('[data-cat]').forEach((x) => x.classList.toggle('active', x === b));
-    draw();
+    if (teamCache) draw(); else load();
   }));
-
-  getDocs(query(collection(db, 'teams'), where('status', '==', 'active')))
-    .then((s) => { teamCache = s.docs.map((d) => ({ id: d.id, ...d.data() })).filter((t) => !t.hidden || (t.id === state.team?.id && !t.kind)); draw(); }) // 숨긴 팀(심사 · 시험용)은 목록에 안 나옴 · 지도자 계정 · 개인 계정은 자기 것도 안 나옴
-    .catch(fail);
+  return load;
 }
 
 // ───────── 스카우트 대상: 바로 아래 연령 팀 선수만 ─────────

@@ -401,7 +401,7 @@ async function subNotice(el) {
   const pl = teamPlan();
   if (pl.kind === 'free' && Number.isFinite(pl.until)) {
     const last = new Date(pl.until - 1); const left = Math.max(0, leftDays(pl.until));
-    box.outerHTML = slimBanner('free', `<b>${last.getMonth() + 1}월 ${last.getDate()}일까지 무료</b>예요 (${leftText(pl.until)}) · 미리 결제해도 남은 무료 날은 그대로 · 출시 기념가 30% →`, '#/pay', left <= 2) || '';
+    box.outerHTML = slimBanner('free', `<b>${last.getMonth() + 1}월 ${last.getDate()}일까지 무료</b>예요 (${leftText(pl.until)}) · 미리 결제해도 남은 무료 날은 그대로 · 출시 기념가 →`, '#/pay', left <= 2) || '';
     return;
   }
   try {

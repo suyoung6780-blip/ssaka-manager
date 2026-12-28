@@ -86,8 +86,9 @@ function usage(t) {
   // 앱과 같은 계산(teamPlan) — 결제 · 무료 제공 · 1/7까지 무료 · 체험 · 만료
   const pl = teamPlan(t); const nm = (id) => (id ? ` · ${planName(id)}` : '');
   const end = (u) => `${fmtDate(new Date(u - 1))}까지 (${leftText(u)})`;
-  const fp = t.firstPaidAt?.toMillis?.() || 0;
-  const r7 = fp && Date.now() < fp + 7 * 864e5 ? ` · 첫 결제 7일 전액 환불 ~${fmtDate(new Date(fp + 7 * 864e5))}` : '';
+  // 첫 결제 7일 전액 환불: 결제일과 이용 시작일 중 늦은 날부터 7일 (약관 제15조⑤ · 2027-01-04)
+  const fp = t.firstPaidAt?.toMillis?.() ? Math.max(t.firstPaidAt.toMillis(), t.firstFrom?.toMillis?.() || 0) : 0;
+  const r7 = fp && Date.now() < fp + 7 * 864e5 ? ` · 첫 결제 7일 전액 환불 ~${fmtDate(new Date(fp + 7 * 864e5 - 1))}` : '';
   if (pl.kind === 'paid') return [`유료${nm(pl.plan)}${pl.cycle === 'year' ? ' · 12개월' : ' · 매달'} · ${end(pl.until)}${r7}`, ''];
   if (pl.kind === 'comp') return [`무료 제공${nm(pl.plan)} · ${pl.until === Infinity ? '평생' : end(pl.until)}`, 'comp'];
   if (pl.kind === 'free') {

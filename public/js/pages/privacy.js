@@ -5,7 +5,7 @@ import {
 } from '../fb.js';
 import { esc, toast, fail, modal, confirmBox } from '../ui.js';
 import { state, loadContext, go, isOwner } from '../store.js';
-import { PRIVACY } from '../config.js';
+import { PRIVACY, FREE_MODE } from '../config.js';
 import { TERMS_VER, showTerms } from './terms.js';
 
 export const POLICY_VER = PRIVACY.effective;
@@ -47,6 +47,8 @@ export function policyHtml() {
     <li>팀 운영 기능 제공: 훈련 안내, 공지 · 스케줄, 일지 작성과 지도자의 일지검사, 목표 · 상담, 영상 분석, 대화</li>
     <li>선수의 컨디션 · 부상 관리를 위한 건강 정보 기록과 소속 팀 지도자 열람</li>
     <li>개인 계정: 선수가 연결 · 동의한 보호자에게 선수의 건강 정보 · 경기 기록(숫자) 제공</li>
+    <li>유료 이용권 결제 · 정기결제(자동 결제 · 해지) · 환불 처리, 결제 안내와 법령에 따른 결제 기록 보관</li>
+    <li>지도자 계정: 지도자가 직접 넣은 선수 정보(‘내 선수’) · 선수 노트 보관과 선수 리포트(PDF) 만들기</li>
     <li>만 14세 미만 회원의 법정대리인 동의 확인</li>
     <li>문의 응대, 서비스 개선, 부정 이용 방지</li></ul>
 
@@ -75,7 +77,7 @@ export function policyHtml() {
   <p>만 14세 미만 아동의 개인정보는 법정대리인(보호자)의 동의를 받은 뒤에 처리합니다. 가입 시 보호자에게 동의 링크를 보내 보호자가 동의하고, 팀에 입장을 신청하면 팀 대표가 보호자 동의를 한 번 더 확인한 뒤 승인합니다. 두 가지가 끝나기 전에는 팀 내용 열람 · 일지 작성 등 서비스를 이용할 수 없습니다. 보호자는 아동의 개인정보 열람 · 정정 · 삭제를 요청할 수 있습니다.</p>
 
   <h3>7. 민감정보(건강 정보)의 처리</h3>
-  <p>컨디션 · 통증 · 수면 등 건강 정보는 별도의 동의를 받아 처리하며, 본인과 소속 팀 지도자만 열람할 수 있습니다.</p>
+  <p>컨디션 · 통증 · 수면 등 건강 정보는 별도의 동의를 받아 처리하며, 본인과 소속 팀 지도자, 그리고 선수가 연결하고 동의한 개인 계정 보호자(4항에 적은 범위)만 열람할 수 있습니다.</p>
 
   <h3>8. 파기 절차 및 방법</h3>
   <p>보유 기간이 끝나거나 회원이 탈퇴하면 데이터베이스에서 해당 정보를 삭제하여 복구할 수 없도록 합니다. 회원은 <b>내 프로필 → 회원 탈퇴</b>에서 직접 계정과 개인 기록을 삭제할 수 있습니다.</p>
@@ -86,7 +88,7 @@ export function policyHtml() {
   <h3>10. 안전성 확보 조치</h3>
   <ul><li>모든 통신은 암호화(HTTPS)되어 전송됩니다.</li>
     <li>비밀번호는 암호화되어 저장되며 운영자도 볼 수 없습니다.</li>
-    <li>데이터베이스 접근 규칙으로 본인 · 소속 팀 지도자 외에는 개인 기록을 볼 수 없게 제한합니다.</li>
+    <li>데이터베이스 접근 규칙으로 본인 · 소속 팀 지도자 · 선수가 연결하고 동의한 개인 계정 보호자(4항에 적은 범위) 외에는 개인 기록을 볼 수 없게 제한합니다.</li>
     <li>운영자는 문의 응대, 탈퇴 · 계정 정리, 부정 이용 확인, 법령에 따른 요청 처리에 필요한 경우에만 최소한으로 개인정보에 접근합니다.</li></ul>
 
   <h3>11. 쿠키 등 자동 수집 장치</h3>
@@ -163,7 +165,7 @@ export function agreeGate(el) {
   const termsOnly = !!state.profile.agree; // 처리방침은 이미 동의 — 새로 생긴 이용약관만
   el.innerHTML = `${brand}<form class="card auth-card wide">
     <h2>${termsOnly ? (state.profile.agree.terms ? '바뀐 이용약관 동의' : '이용약관 동의') : '이용약관 · 개인정보 처리 동의'}</h2>
-    <p class="muted">${termsOnly ? (state.profile.agree.terms ? '<b>이용약관</b>이 바뀌었어요 — <b>유료 이용권 · 결제 · 환불</b>(제15조)이 추가됐어요. 계속 쓰려면 한 번 동의해 주세요. 지금은 베타 기간이라 모든 팀이 무료이고, 유료로 바뀌기 30일 전에 알려 드려요.' : '싸카매니저에 <b>이용약관</b>이 새로 생겼어요. 계속 쓰려면 한 번 동의해 주세요. 개인정보 처리방침도 실제 서비스에 맞게 고쳤어요.') : '싸카매니저에 <b>이용약관</b>과 <b>개인정보 처리방침</b>이 있어요. 계속 쓰려면 아래 내용에 한 번 동의해 주세요.'}</p>
+    <p class="muted">${termsOnly ? (state.profile.agree.terms ? '<b>이용약관</b>이 바뀌었어요 — <b>유료 이용권 · 결제 · 환불</b>(제15조)이 추가됐어요. 계속 쓰려면 한 번 동의해 주세요. ' + (FREE_MODE ? '지금은 베타 기간이라 모든 팀이 무료이고, 2027년 1월 1일부터 유료로 바뀌어요.' : '2027년 1월 1일부터 유료로 바뀌었어요 — 금액은 요금 안내에서 볼 수 있어요.') : '싸카매니저에 <b>이용약관</b>이 새로 생겼어요. 계속 쓰려면 한 번 동의해 주세요. 개인정보 처리방침도 실제 서비스에 맞게 고쳤어요.') : '싸카매니저에 <b>이용약관</b>과 <b>개인정보 처리방침</b>이 있어요. 계속 쓰려면 아래 내용에 한 번 동의해 주세요.'}</p>
     <fieldset class="agree"><legend>동의</legend>
       <label class="chk all"><input type="checkbox" data-agall> <b>모두 동의합니다</b></label>
       <label class="chk"><input type="checkbox" required> [필수] 이용약관 동의 <button type="button" class="link-btn small" data-terms>보기</button></label>

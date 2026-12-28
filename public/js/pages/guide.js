@@ -1,7 +1,7 @@
 // 사용 설명서 (고객지원) — 화면마다 '사용법'을 챕터로 모아 코치용 · 선수용으로 (찾기 · 이 화면으로 가기)
 // 내용은 help.js 의 HELP 그대로 씀 (한 곳만 고치면 '사용법' 창과 설명서가 같이 바뀜)
 import { esc, pageHead } from '../ui.js';
-import { isCoach, isPersonal } from '../store.js';
+import { isCoach, isPersonal, inTeam, spaceKind } from '../store.js';
 import { HELP } from '../help.js';
 
 // 처음 쓰는 사람용 순서
@@ -50,6 +50,8 @@ let q = '';
 let cur = 'start'; // 지금 보는 챕터
 
 // 보호자 메뉴에 있는 화면만 (보호자 줄이 없으면 지도자 줄로 — 영상룸 · 전술보드 · 성장 평가처럼 쓰는 법이 같은 곳)
+// 지도자 계정 메뉴에 없는 화면 (선수에게 보여 주는 곳)
+const GAFFER_OFF = new Set(['/gamemodel', '/training', '/training/notes', '/meeting']);
 const GUARDIAN_OK = new Set(['/', '/locker', '/analysis', '/tactics', '/records', '/data', '/idp', '/goals', '/settings', '/pay', '/me', '/support']);
 const linesFor = (h, w) => (w === 'guardian' ? [...(h.guardian || h.coach || []).map((x) => ['', x]), ...(h.all || []).map((x) => ['', x])] : w === 'coach'
   ? [...(h.coach || []).map((x) => ['', x]), ...(h.owner || []).map((x) => ['팀 대표', x]), ...(h.all || []).map((x) => ['', x])]
@@ -59,11 +61,12 @@ const plain = (s) => String(s).replace(/<[^>]+>/g, '');
 // 한 번에 한 챕터만 — PC: 왼쪽 목록 · 오른쪽 설명 / 휴대폰: 위에서 고르기 · 아래 설명 · 이전 · 다음
 export function guide(el) {
   if (!who) who = isPersonal() && isCoach() ? 'guardian' : isCoach() ? 'coach' : 'player';
+  const GAFFER = inTeam() && spaceKind() === 'gaffer'; // 지도자 계정: 게임모델 · 훈련장 · 미팅룸 설명은 빼기
   const draw = () => {
     const ql = q.trim().toLowerCase();
     const has = (txt) => !ql || plain(txt).toLowerCase().includes(ql);
     const all = [{ k: 'start', sec: 'START', title: '처음 시작하기', intro: who === 'guardian' ? '개인 계정을 만들고 선수와 연결해 쓰는 순서예요.' : who === 'coach' ? '팀을 만들고 하루를 굴리는 순서예요.' : '팀에 들어가서 매일 쓰는 순서예요.', lines: START[who].map((x) => ['', x]) },
-      ...CHAPTERS.flatMap(([sec, keys]) => keys.filter((k) => HELP[k] && (who === 'guardian' ? GUARDIAN_OK.has(k) : who === 'player' ? !COACH_ONLY.has(k) : !PLAYER_ONLY.has(k)))
+      ...CHAPTERS.flatMap(([sec, keys]) => keys.filter((k) => HELP[k] && (who === 'guardian' ? GUARDIAN_OK.has(k) : who === 'player' ? !COACH_ONLY.has(k) : !PLAYER_ONLY.has(k) && !(GAFFER && GAFFER_OFF.has(k))))
         .map((k) => ({ k, sec, title: (who === 'guardian' && HELP[k].gtitle) || HELP[k].title, intro: HELP[k].intro, lines: linesFor(HELP[k], who) })).filter((c) => c.lines.length))];
     const list = all.filter((c) => has(`${c.title} ${c.intro} ${c.lines.map((x) => x[1]).join(' ')}`));
     if (!list.some((c) => c.k === cur)) cur = list[0]?.k || 'start';
