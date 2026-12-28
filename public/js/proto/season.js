@@ -23,7 +23,7 @@ const daysSince = (d) => (d ? (Date.now() - new Date(`${d}T00:00`).getTime()) / 
 export const inSeasonWindow = () => new Date().getMonth() < 3 || daysSince(seasonStartDay()) <= 120 || force();
 // 이 선수가 올해 학년 · 등번호를 확인했는지
 export const confirmed = (p) => +(p?.numYear || 0) >= seasonYear(); // 시즌을 되돌려도 새 시즌으로 이미 고친 선수는 다시 묻지 않음
-export const seasonDue = () => hasFeature('proto3') && inTeam() && state.profile?.role === 'player' && inSeasonWindow() && !confirmed(state.profile);
+export const seasonDue = () => hasFeature('proto3') && inTeam() && spaceKind() === 'team' && state.profile?.role === 'player' && inSeasonWindow() && !confirmed(state.profile);
 
 // 올해 학년 칸에 미리 넣을 값: 작년에 적은 학년이면 한 학년 올려서
 export const suggestGrade = (p) => (p?.grade && +(p.gradeYear || 0) < seasonYear() ? nextGrade(p.grade) : p?.grade || '');
@@ -76,7 +76,8 @@ export function coachSeasonCard(players) {
     return `<section class="card hcard ns-coach"><div class="card-head"><h3>다음 시즌 준비</h3><a href="#/locker" class="more">락커룸 →</a></div>
       <p class="small">학년이 올라갈 때가 되면 락커룸에서 <b>${seasonYear() + 1} 시즌으로 넘기기</b>를 눌러 주세요. 선수에게 학년 · 등번호 확인 알림이 가고, 기록실은 새 시즌부터 보여요.</p></section>`;
   }
-  if (!hasFeature('proto3') || !inSeasonWindow() || !players.length) return '';
+  // 개인 계정(보호자) · 지도자 계정은 졸업 · 다음 시즌 넘기기가 없음 — 팀 계정에만
+  if (spaceKind() !== 'team' || !hasFeature('proto3') || !inSeasonWindow() || !players.length) return '';
   const yr = seasonYear(); const not = players.filter((x) => !confirmed(x));
   // 올해 확인한 선수끼리 같은 번호
   const by = {}; players.filter((x) => confirmed(x) && x.number).forEach((x) => (by[x.number] ||= []).push(x.name || ''));
@@ -104,6 +105,7 @@ const gradList = (ms) => ms.filter((m) => m.approved !== false && gradOf(m));
 
 let gShown = false;
 export async function gradPopup({ always = false, onDone } = {}) {
+  if (spaceKind() !== 'team') return null; // 개인 계정(보호자) · 지도자 계정은 졸업 정리 없음
   if (!always && (gShown || !hasFeature('proto3') || !inTeam() || !isOwner() || !inSeasonWindow())) return null;
   gShown = true;
   const LK = `ssaka.grad.later.${state.user?.uid}`; const day = new Date().toDateString();
