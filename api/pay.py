@@ -229,7 +229,8 @@ def _complete(ses, pid, uid=None):
     ]
     if first:
         writes[1]['update']['fields']['firstPaidAt'] = {'timestampValue': _ts(now)}
-        writes[1]['updateMask']['fieldPaths'].append('firstPaidAt')
+        writes[1]['update']['fields']['firstFrom'] = {'timestampValue': _ts(base)}  # 이용 시작일 — 첫 결제 7일 전액 환불은 결제일 · 시작일 중 늦은 날부터 (운영자 화면)
+        writes[1]['updateMask']['fieldPaths'] += ['firstPaidAt', 'firstFrom']
         writes.append({'update': {'name': f'{DOCS}/payers/{ouid}', 'fields': {
             'teamId': {'stringValue': team_id}, 'paymentId': {'stringValue': pid}, 'at': {'timestampValue': _ts(now)}}},
             'currentDocument': {'exists': False}})
