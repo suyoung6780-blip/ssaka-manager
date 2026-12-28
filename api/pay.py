@@ -305,14 +305,20 @@ def _schedule(ses, team_id, at_ms):
         'uid': _f(uid), 'teamId': _f(team_id), 'plan': _f(plan), 'cycle': _f('month'), 'price': _f(price), 'sub': _f(True),
         'status': _f('scheduled'), 'createdAt': {'timestampValue': _ts(_now_ms())}}}, 'currentDocument': {'exists': False}}]}, timeout=15)
     if cr.status_code != 200:
-        return _str(sb, 'nextPid') == pid  # 이미 예약함
+        if _str(sb, 'nextPid') == pid:
+            return True  # 이미 예약함
+        if _str(_get(ses, f'payOrders/{_q(pid)}') or {}, 'status') != 'schedule-failed':
+            return False
+        _patch(ses, f'payOrders/{_q(pid)}', {'status': 'scheduled'})  # 예약 실패했던 주문 → 다시 예약
+    prof = (_str(sb, 'buyerName'), _str(sb, 'buyerPhone'), _str(sb, 'buyerEmail'))  # 이니시스: 구매자 정보 (지금 결제와 같게)
     code, res = _portone('POST', f'/payments/{_q(pid)}/schedule', {
-        'payment': {'billingKey': bk, 'orderName': f'싸카매니저 월간 이용권 ({PLANS[plan][0]})', 'customer': _customer(uid),
+        'payment': {'billingKey': bk, 'orderName': f'싸카매니저 월간 이용권 ({PLANS[plan][0]})', 'customer': _customer(uid, *prof),
                     'amount': {'total': price}, 'currency': 'KRW'},
         'timeToPay': _ts(at_ms)[:19] + 'Z'})
     if code != 200:
-        _patch(ses, f'payOrders/{pid}', {'status': 'schedule-failed'})
-        _patch(ses, f'subs/{team_id}', {'status': 'error', 'note': '다음 결제 예약을 못 했어요'})
+        why = f"{code} {str(res.get('type') or '')} {str(res.get('message') or '')}".strip()[:120]
+        _patch(ses, f'payOrders/{_q(pid)}', {'status': 'schedule-failed', 'note': why})
+        _patch(ses, f'subs/{team_id}', {'status': 'error', 'note': f'다음 결제 예약을 못 했어요 ({why})'})
         return False
     sid = ((res.get('schedule') or {}).get('id')) or ''
     _patch(ses, f'subs/{team_id}', {'status': 'on', 'nextAt': at_ms, 'nextPid': pid, 'scheduleId': sid, 'note': ''}, ts=('nextAt',))
@@ -429,6 +435,15 @@ def _sub_step(ses, step, uid, q):  # noqa: C901
     sb = _get(ses, f'subs/{team_id}') or {}
     on = _str(sb, 'status') in ('on', 'failed', 'error', 'starting')
     prof = (str(q.get('name') or '')[:40], ''.join(ch for ch in str(q.get('phone') or '') if ch.isdigit())[:11], str(q.get('email') or '')[:80])
+    if step == 'selfRefund':
+        # 고객이 직접: 첫 결제 7일 안이면 바로 전액 환불 (환불정책 2번 — 썼든 안 썼든). 그 밖에는 운영자 문의
+        pid, f = _last_payment(ses, team_id)
+        if not pid or _str(f, 'uid') != uid:
+            return 404, {'ok': False, 'message': '환불할 결제가 없어요.'}
+        first = (f.get('first') or {}).get('booleanValue', False)
+        if not first or _int(f, 'refunded') or _now_ms() >= max(_ms(f.get('createdAt')), _ms(f.get('from'))) + 7 * 864e5:
+            return 400, {'ok': False, 'message': '바로 환불은 첫 결제 7일 안에만 돼요. 운영자 문의로 "환불 요청"을 남겨 주세요.'}
+        return _refund_step(ses, 'refund', {'teamId': team_id, 'amount': _int(f, 'amount'), 'reason': '첫 결제 7일 안 · 고객 직접 환불'})
     if step == 'subStart':
         mode, plan = str(q.get('mode') or 'new'), str(q.get('plan') or '')
         if not (_env('PORTONE_STORE_ID') and _env('PORTONE_BILLING_CHANNEL_KEY') and _env('PORTONE_API_SECRET')):
@@ -466,6 +481,8 @@ def _sub_step(ses, step, uid, q):  # noqa: C901
             _patch(ses, f'subOrders/{_q(iid)}', {'note': why[:80]})
             return 400, {'ok': False, 'message': f'카드 등록을 확인하지 못했어요. 다시 해 주세요. (확인 코드: {why})'}
         _patch(ses, f'subOrders/{_q(iid)}', {'status': 'done'})
+        if any(prof):
+            _patch(ses, f'subs/{team_id}', {'buyerName': prof[0], 'buyerPhone': prof[1], 'buyerEmail': prof[2]})
         if _str(o, 'mode') == 'card':
             old = _revoke(ses, team_id, delete_key=False)
             _patch(ses, f'subKeys/{team_id}', {'billingKey': bk, 'uid': uid})
@@ -500,9 +517,12 @@ def _sub_step(ses, step, uid, q):  # noqa: C901
     if step == 'subRetry':
         if _str(sb, 'status') not in ('failed', 'error'):
             return 400, {'ok': False, 'message': '다시 결제할 것이 없어요.'}
+        if any(prof):
+            _patch(ses, f'subs/{team_id}', {'buyerName': prof[0], 'buyerPhone': prof[1], 'buyerEmail': prof[2]})
         if _ms(t.get('paidUntil')) > _now_ms() + 864e5:  # 기간이 남아 있으면 예약만 다시
             ok = _schedule(ses, team_id, _ms(t.get('paidUntil')))
-            return 200, {'ok': ok}
+            note = '' if ok else _str(_get(ses, f'subs/{team_id}') or {}, 'note')
+            return 200, {'ok': ok, 'message': note or ('' if ok else '다음 결제를 예약하지 못했어요. 운영자에게 문의해 주세요.')}
         return _charge_now(ses, team_id, uid, prof)
     if step == 'subPlan':
         plan = str(q.get('plan') or '')
@@ -516,6 +536,102 @@ def _sub_step(ses, step, uid, q):  # noqa: C901
         ok = _schedule(ses, team_id, _ms(sb.get('nextAt')) or _ms(t.get('paidUntil')))
         return 200, {'ok': ok, 'message': '' if ok else '다음 결제를 예약하지 못했어요. 운영자에게 문의해 주세요.'}
     return 404, {'ok': False, 'message': '없는 주소예요.'}
+
+
+# ───────── 환불 (운영자만) ─────────
+ADMINS = {'suyoung6780@gmail.com'}  # api/admin_user.py · config.js ADMIN_EMAILS 와 같게
+
+
+def _admin_of(headers):
+    from google.oauth2 import id_token
+    from google.auth.transport.requests import Request
+    tok = (headers.get('Authorization') or '').replace('Bearer ', '', 1)
+    c = id_token.verify_firebase_token(tok, Request(), audience=PROJECT)
+    return (c.get('email') or '').lower() in ADMINS and bool(c.get('email_verified'))
+
+
+def _last_payment(ses, team_id):
+    # 이 팀의 가장 최근 결제 (아직 전부 환불되지 않은 것)
+    r = ses.post(f'{FS}:runQuery', json={'structuredQuery': {
+        'from': [{'collectionId': 'payments'}],
+        'where': {'fieldFilter': {'field': {'fieldPath': 'teamId'}, 'op': 'EQUAL', 'value': {'stringValue': team_id}}},
+        'limit': 50}}, timeout=15)
+    if r.status_code != 200:
+        return None, None
+    docs = [(d['document']['name'].rsplit('/', 1)[1], d['document'].get('fields', {})) for d in r.json() if d.get('document')]
+    docs = [d for d in docs if _int(d[1], 'refunded') < _int(d[1], 'amount')]
+    if not docs:
+        return None, None
+    last = max(docs, key=lambda d: _ms(d[1].get('createdAt')))
+    # 이 결제 앞에 아직 끝나지 않은 다른 결제 기간이 있는지 (환불 뒤 이용기간을 어디까지 남길지)
+    last[1]['_prev'] = {'booleanValue': any(_ms(f.get('until')) > _now_ms() for i, f in docs if i != last[0])}
+    return last
+
+
+def _refund_calc(f, team):
+    # 환불정책 2 · 3번 — 제안 금액 (운영자가 고칠 수 있음). 돌려주는 값: (금액, 이유)
+    now, amt = _now_ms(), _int(f, 'amount')
+    paid, frm, until = _ms(f.get('createdAt')), _ms(f.get('from')), _ms(f.get('until'))
+    first = (f.get('first') or {}).get('booleanValue', False)
+    d7 = max(paid, frm) + 7 * 864e5
+    if first and now < d7:
+        return amt, '첫 결제 7일 안 — 전액'
+    if now < frm:
+        return amt, '이용기간 시작 전 — 전액 (안 쓴 기간)'
+    if now < d7:
+        return amt, '7일 안 — 결제 뒤 안 썼으면 전액 (썼으면 아래 부분 환불로 고쳐 주세요)'
+    if _str(f, 'cycle') == 'year':
+        used = max(1, -(-(now - frm) // int(30 * 864e5)))  # 쓴 달 (한 달 안 돼도 한 달)
+        left = amt - used * (amt // 10)
+    else:
+        left = amt * max(0, (until - now) // int(864e5)) // 30
+    left = max(0, left - left // 10)  # 위약금 10%
+    return left, '쓰는 중 — 남은 기간에서 10% 뺀 금액'
+
+
+def _refund_step(ses, step, q):
+    team_id = str(q.get('teamId') or '')
+    pid, f = _last_payment(ses, team_id)
+    if not pid:
+        return 404, {'ok': False, 'message': '환불할 결제가 없어요.'}
+    team = _get(ses, f'teams/{team_id}') or {}
+    amt, done = _int(f, 'amount'), _int(f, 'refunded')
+    sug, why = _refund_calc(f, team)
+    sug = min(sug, amt - done)
+    info = {'ok': True, 'paymentId': pid, 'amount': amt, 'refunded': done, 'suggest': sug, 'why': why,
+            'plan': PLANS.get(_str(f, 'plan'), ('',))[0], 'cycle': CYCLES.get(_str(f, 'cycle'), ('',))[0],
+            'paidAt': _kst(_ms(f.get('createdAt'))), 'from': _kst(_ms(f.get('from'))), 'until': _kst(_ms(f.get('until')) - 1),
+            'sub': _str(_get(ses, f'subs/{team_id}') or {}, 'status') in ('on', 'failed', 'error', 'starting'),
+            'test': (f.get('test') or {}).get('booleanValue', False)}
+    if step == 'refundInfo':
+        return 200, info
+    try:
+        n = int(q.get('amount'))
+    except Exception:  # noqa: BLE001
+        n = -1
+    if n < 0 or n > amt - done:
+        return 400, {'ok': False, 'message': f'환불 금액은 0 ~ {amt - done:,}원 사이로 넣어 주세요.'}
+    if n > 0:
+        body = {'reason': (str(q.get('reason') or '고객 환불 요청'))[:100]}
+        if n < amt - done:
+            body['amount'] = n  # 부분 취소
+        code, res = _portone('POST', f'/payments/{_q(pid)}/cancel', body)
+        if code != 200:
+            return 400, {'ok': False, 'message': f"포트원에서 취소하지 못했어요 ({code} {str(res.get('message') or res.get('type') or '')[:80]}). 포트원 콘솔에서 확인해 주세요."}
+    now = _now_ms()
+    _patch(ses, f'payments/{_q(pid)}', {'refunded': done + n, 'refundedAt': now}, ts=('refundedAt',))
+    # 정기결제 멈춤 (예약 취소 · 카드 정보 지움)
+    if info['sub']:
+        _revoke(ses, team_id)
+        _patch(ses, f'subs/{team_id}', {'status': 'off', 'cancelledAt': now, 'nextAt': None, 'nextPid': '', 'note': '환불로 해지'}, ts=('cancelledAt',))
+        _patch(ses, f'subKeys/{team_id}', {'billingKey': ''})
+    # 이용기간: 환불한 이용권은 끝 (시작 전이면 그 기간을 통째로 뺌) — 무료 기간 · 체험은 그대로
+    # 환불한 이용권은 바로 끝 — 앞에 낸 다른 기간이 있으면 그 기간(= 이 이용권 시작 전)까지는 그대로. 무료 기간 · 체험은 팀 표시대로 그대로
+    prev = (f.get('_prev') or {}).get('booleanValue', False)
+    end = max(now, _ms(f.get('from'))) if prev else now
+    if _ms(team.get('paidUntil')) > end:
+        _patch(ses, f'teams/{team_id}', {'paidUntil': end}, ts=('paidUntil',))
+    return 200, {'ok': True, 'refunded': n, 'until': _kst(end - 1) if end > now else ''}
 
 
 class handler(BaseHTTPRequestHandler):
@@ -572,7 +688,19 @@ class handler(BaseHTTPRequestHandler):
             if pid and ses and (typ.startswith('Transaction.Paid') or typ.startswith('Transaction.Failed')):
                 _complete(ses, pid)  # 실패면 _complete 안에서 정기결제 '결제 실패' 표시
             return self._send(200, {'ok': True})
-        if step not in ('start', 'complete', 'subStart', 'subConfirm', 'subCancel', 'subRetry', 'subPlan'):
+        if step in ('refundInfo', 'refund'):
+            try:
+                ok = _admin_of(self.headers)
+            except Exception:  # noqa: BLE001
+                ok = False
+            if not ok:
+                return self._fail(403, '운영자만 할 수 있어요.')
+            ses = _session()
+            if not ses:
+                return self._fail(500, '서버 설정이 아직 안 됐어요.')
+            code, res = _refund_step(ses, step, q)
+            return self._send(code, res)
+        if step not in ('start', 'complete', 'subStart', 'subConfirm', 'subCancel', 'subRetry', 'subPlan', 'selfRefund'):
             return self._fail(404, '없는 주소예요.')
         try:
             uid = _uid_of(self.headers)
@@ -584,7 +712,7 @@ class handler(BaseHTTPRequestHandler):
         if step == 'complete':
             code, res = _complete(ses, str(q.get('paymentId') or ''), uid)
             return self._send(code, res)
-        if step.startswith('sub'):
+        if step.startswith('sub') or step == 'selfRefund':
             code, res = _sub_step(ses, step, uid, q)
             return self._send(code, res)
         # ── start ──
