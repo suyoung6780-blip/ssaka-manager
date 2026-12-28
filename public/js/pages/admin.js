@@ -162,7 +162,7 @@ export async function teams(el) {
         <td data-l=""><div class="acts"><button class="btn ghost sm" data-feat="${t.id}">기능${Object.values(feats[t.id] || {}).filter(Boolean).length ? ` <b class="dot-n">${Object.values(feats[t.id]).filter(Boolean).length}</b>` : ''}</button>
           <button class="btn ${t.comp ? 'ghost' : ''} sm" data-comp="${t.id}">${t.comp ? '무료 제공 변경' : '무료 제공'}</button>
           <button class="btn ${t.nameWarn ? '' : 'ghost'} sm" data-nwarn="${t.id}">${t.nameWarn ? '팀명 주의 풀기' : '팀명 주의'}</button>
-          <button class="btn ${t.restricted ? '' : 'ghost'} sm" data-restrict="${t.id}">${t.restricted ? '제한 풀기' : '기능 제한'}</button><button class="btn ${t.hidden ? '' : 'ghost'} sm" data-hide="${t.id}">${t.hidden ? '목록에 보이기' : '목록에서 숨기기'}</button><button class="btn ghost sm" data-kind="${t.id}">종류 바꾸기</button></div></td></tr>`;
+          <button class="btn ${t.restricted ? '' : 'ghost'} sm" data-restrict="${t.id}">${t.restricted ? '제한 풀기' : '기능 제한'}</button><button class="btn ${t.hidden ? '' : 'ghost'} sm" data-hide="${t.id}">${t.hidden ? '목록에 보이기' : '목록에서 숨기기'}</button><button class="btn ghost sm" data-kind="${t.id}">종류 바꾸기</button>${t.firstPaidAt ? `<button class="btn ghost sm" data-refund="${t.id}">환불</button>` : ''}</div></td></tr>`;
     }).join('') || '<tr><td colspan="9" class="muted center">조건에 맞는 팀이 없습니다.</td></tr>';
     el.querySelectorAll('[data-comp]').forEach((b) => (b.onclick = () => toggleComp(list.find((t) => t.id === b.dataset.comp))));
     el.querySelectorAll('[data-feat]').forEach((b) => (b.onclick = () => featModal(list.find((t) => t.id === b.dataset.feat))));
@@ -170,6 +170,7 @@ export async function teams(el) {
     el.querySelectorAll('[data-restrict]').forEach((b) => (b.onclick = () => restrict(list.find((t) => t.id === b.dataset.restrict))));
     el.querySelectorAll('[data-hide]').forEach((b) => (b.onclick = () => hideTeam(list.find((t) => t.id === b.dataset.hide))));
     el.querySelectorAll('[data-kind]').forEach((b) => (b.onclick = () => kindModal(list.find((t) => t.id === b.dataset.kind))));
+    el.querySelectorAll('[data-refund]').forEach((b) => (b.onclick = () => refundModal(list.find((t) => t.id === b.dataset.refund))));
   };
 
   // 팀 이름 주의: 팀 화면 위에 알림 띠 + 운영자 문의방에 메시지 (팀이 이름을 바꾸면 띠는 저절로 사라짐)
@@ -549,5 +550,44 @@ async function loadErrLogs(el) {
   box.querySelector('[data-eclear]').onclick = async () => {
     if (!(await confirmBox(`오류 기록 ${docs.length}개를 지울까요?`))) return;
     try { await Promise.all(docs.map((d) => deleteDoc(d.ref))); toast('지웠어요'); loadErrLogs(el); } catch (e) { fail(e); }
+  };
+}
+
+// ───────── 환불 (운영자) — 환불정책 금액 제안 → 포트원 취소 · 정기결제 해지 · 이용기간 정리를 한 번에 ─────────
+async function payApi(step, body) {
+  const tok = await auth.currentUser?.getIdToken?.();
+  const r = await fetch(`/api/pay?step=${step}`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(tok ? { Authorization: `Bearer ${tok}` } : {}) }, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || !j.ok) throw new Error(j.message || `HTTP ${r.status}`);
+  return j;
+}
+async function refundModal(t) {
+  if (!t) return;
+  let i;
+  try { i = await payApi('refundInfo', { teamId: t.id }); } catch (err) { return fail(err); }
+  const won = (n) => `${Number(n).toLocaleString()}원`;
+  const left = i.amount - i.refunded;
+  const md = modal(`<span class="eyebrow">REFUND</span><h2>${esc(t.name)} 환불</h2>
+    <div class="kv"><span>결제</span><strong>${esc(i.plan)} · ${esc(i.cycle)} · ${won(i.amount)}${i.test ? ' (시험 결제)' : ''}</strong></div>
+    <div class="kv"><span>결제일</span><strong>${esc(i.paidAt)}</strong></div>
+    <div class="kv"><span>이용기간</span><strong>${esc(i.from)} ~ ${esc(i.until)}</strong></div>
+    ${i.refunded ? `<div class="kv"><span>이미 환불</span><strong>${won(i.refunded)}</strong></div>` : ''}
+    <div class="kv"><span>제안 금액</span><strong>${won(i.suggest)}<br><small class="muted">${esc(i.why)}</small></strong></div>
+    <label>돌려줄 금액 (원 · 최대 ${won(left)})<input type="number" inputmode="numeric" min="0" max="${left}" step="1" value="${i.suggest}" data-amt></label>
+    <label>이유 (포트원에 남아요)<input type="text" maxlength="100" value="고객 환불 요청" data-why></label>
+    <p class="muted small">누르면 한 번에: 카드 결제 취소(돈은 카드사에 따라 3~7영업일) · ${i.sub ? '정기결제 해지 · ' : ''}이 이용권 기간 끝. 팀 기록은 그대로예요. 되돌릴 수 없어요.</p>
+    <div class="row end"><button type="button" class="btn ghost" data-no>닫기</button><button type="button" class="btn danger-solid" data-yes>환불하기</button></div>`);
+  md.el.querySelector('[data-no]').onclick = () => md.close();
+  md.el.querySelector('[data-yes]').onclick = async (e) => {
+    const n = Math.round(Number(md.el.querySelector('[data-amt]').value));
+    if (!Number.isFinite(n) || n < 0 || n > left) return toast(`0 ~ ${won(left)} 사이로 넣어 주세요.`);
+    if (!(await confirmBox(`${t.name} 팀에 ${won(n)}을 돌려주고 이 이용권을 끝낼까요?\n되돌릴 수 없어요.`))) return;
+    const b = e.currentTarget; b.disabled = true; b.textContent = '처리하는 중…';
+    try {
+      const r = await payApi('refund', { teamId: t.id, amount: n, reason: md.el.querySelector('[data-why]').value.trim() });
+      md.close();
+      toast(`환불했어요 (${won(r.refunded)}).${r.until ? ` 이용은 ${r.until}까지` : ''}`);
+      await hooks.route();
+    } catch (err) { fail(err); if (b.isConnected) { b.disabled = false; b.textContent = '환불하기'; } }
   };
 }

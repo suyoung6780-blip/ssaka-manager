@@ -316,6 +316,7 @@ export async function pay(el) {
       ${pl.kind === 'comp' ? `<p class="muted small">운영자 무료 제공 ${personal ? '계정' : '팀'}이라 결제하지 않아도 돼요.</p>` : ''}
       ${freeMode() && !['paid', 'comp'].includes(pl.kind) ? '<p class="plan-free-note">지금은 베타 기간이라 무료예요. <b>1월 1일부터 정식 유료</b>로 바뀌고, 지금 쓰는 계정은 <b>1월 7일까지 무료</b>예요. 미리 결제해도 결제 기간은 <b>1월 8일부터</b> 시작돼요 (무료 날이 사라지지 않아요).</p>' : ''}
     </section>
+    ${refundBox(t, pl)}
     ${subOn ? '<h3 class="sub-h">요금제 바꾸기 <small class="muted">다음 결제부터 바뀌어요</small></h3>' : cycleSeg(cycle)}
     ${!isTeam ? '' : `<section class="card plan-calc">
       <h3>우리 팀 인원</h3>
@@ -349,6 +350,10 @@ export async function pay(el) {
     const telIn = el.querySelector('[data-paytel]');
     if (telIn) telIn.oninput = () => { const d = telIn.value.replace(/\D/g, '').slice(0, 11); telIn.value = d.length > 7 ? `${d.slice(0, 3)}-${d.slice(3, d.length - 4)}-${d.slice(-4)}` : d.length > 3 ? `${d.slice(0, 3)}-${d.slice(3)}` : d; payTel = telIn.value; };
     bindSubBox(el, t, sub);
+    el.querySelector('[data-selfrefund]')?.addEventListener('click', async (e) => {
+      if (!(await confirmBox(`첫 결제 금액을 전부 돌려받을까요?\n\n카드 결제가 취소되고(카드사에 따라 3~7영업일), ${subOn ? '정기결제도 해지되고, ' : ''}이 이용권 기간은 바로 끝나요. 팀 기록은 그대로예요. 첫 결제 7일 전액 환불은 한 번만 돼요.`))) return;
+      await subCall('selfRefund', { teamId: t.id }, e.currentTarget, '환불했어요. 카드사에 따라 3~7영업일 안에 돌아가요.');
+    });
     el.querySelector('[data-subplan]')?.addEventListener('click', async (e) => {
       const c2 = cur(); if (!c2) return;
       if (!(await confirmBox(`다음 결제부터 ${c2.p.name} 요금제(월 ${won(c2.price)})로 바꿀까요?\n지금 이용기간은 그대로예요.`))) return;
@@ -366,6 +371,19 @@ export async function pay(el) {
     });
   };
   draw();
+}
+
+// 환불: 첫 결제 7일 안이면 결제 화면에서 바로 전액 (환불정책 2번) · 그 밖에는 운영자 문의로 요청
+function refundBox(t, pl) {
+  const fp = msOf(t.firstPaidAt);
+  if (!fp || pl.kind !== 'paid') return '';
+  const d7 = Math.max(fp, msOf(t.firstFrom)) + 7 * 864e5;
+  if (Date.now() < d7) {
+    return `<section class="card refund-box"><div class="kv"><span>환불</span><strong>첫 결제 7일 안 — ${fmtDate(new Date(d7 - 1))}까지 전액</strong></div>
+      <p class="muted small">썼든 안 썼든 결제 금액을 전부 돌려드려요 (한 번만).</p>
+      <div class="row end"><button type="button" class="btn ghost danger sm" data-selfrefund>전액 환불받기</button></div></section>`;
+  }
+  return '<p class="muted small center">환불은 <a href="#/support">운영자 문의</a>에 "환불 요청"을 남겨 주세요 — 3영업일 안에 금액을 알려 드리고 처리해요.</p>';
 }
 
 // ───────── 정기결제 (1개월 요금제) ─────────
@@ -398,7 +416,7 @@ function subBox(sub, pl) {
 }
 function bindSubBox(el, t, sub) {
   el.querySelector('[data-subcard]')?.addEventListener('click', (e) => billingCheckout(t, 'card', null, e.currentTarget));
-  el.querySelector('[data-subretry]')?.addEventListener('click', (e) => subCall('subRetry', { teamId: t.id }, e.currentTarget, '결제했어요.'));
+  el.querySelector('[data-subretry]')?.addEventListener('click', (e) => subCall('subRetry', { teamId: t.id }, e.currentTarget, '다시 처리했어요.'));
   el.querySelector('[data-subcancel]')?.addEventListener('click', async (e) => {
     if (!(await confirmBox(`정기결제를 해지할까요?\n\n다음 결제부터 나가지 않아요. ${teamPlan().kind === 'paid' ? `${fmtDate(new Date(teamPlan().until - 1))}까지는 그대로 쓸 수 있어요.` : ''} 등록한 카드 정보도 지워져요.`))) return;
     await subCall('subCancel', { teamId: t.id }, e.currentTarget, '정기결제를 해지했어요. 이미 낸 기간은 끝까지 써요.');
