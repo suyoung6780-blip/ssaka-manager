@@ -285,9 +285,9 @@ def _customer(uid, name='', phone='', email=''):
 
 def _card_name(bk):
     # 빌링키 정보에서 '신한카드 · 1234' 같은 이름 (못 읽으면 빈 칸)
-    code, info = _portone('GET', f'/billing-keys/{_q(bk)}')
+    code, info = _portone('GET', f'/billing-keys/{_q(bk)}?storeId={_q(_env("PORTONE_STORE_ID"))}')
     if code != 200:
-        return None, ''
+        return {'_why': f'조회 {code} {str((info or {}).get("type") or "")[:40]}'}, ''
     ms = info.get('methods') or ([info.get('method')] if info.get('method') else [])
     card = next(((m or {}).get('card') or {} for m in ms if (m or {}).get('card')), {})
     num = ''.join(ch for ch in str(card.get('number') or '') if ch.isdigit())[-4:]
@@ -459,8 +459,12 @@ def _sub_step(ses, step, uid, q):  # noqa: C901
         if _str(o, 'status') != 'ready':
             return 200, {'ok': True, 'again': True}
         info, card = _card_name(bk)
-        if not info or info.get('status') != 'ISSUED' or ((info.get('customer') or {}).get('id') not in (None, uid)):
-            return 400, {'ok': False, 'message': '카드 등록을 확인하지 못했어요. 다시 해 주세요.'}
+        why = (info or {}).get('_why') or ('' if (info or {}).get('status') == 'ISSUED' else f"상태 {(info or {}).get('status')}")
+        if not why and (info.get('customer') or {}).get('id') not in (None, '', uid):
+            why = '고객 다름'
+        if why:
+            _patch(ses, f'subOrders/{_q(iid)}', {'note': why[:80]})
+            return 400, {'ok': False, 'message': f'카드 등록을 확인하지 못했어요. 다시 해 주세요. (확인 코드: {why})'}
         _patch(ses, f'subOrders/{_q(iid)}', {'status': 'done'})
         if _str(o, 'mode') == 'card':
             old = _revoke(ses, team_id, delete_key=False)
