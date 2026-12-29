@@ -6064,3 +6064,19 @@ html:has(.studio.st-full) .modal-wrap, html:has(.studio.st-phone) .modal-wrap, h
 :not(.ez) > form.daily [data-sec="body"].is-done > :not(.dsec-h):not(.body-done) { display: none; }
 [data-sec="body"]:not(.is-done) .body-done { display: none; }
 .ez .body-done { display: none; } /* 쉬운 쓰기: 장마다 따로 보이므로 접힌 줄은 숨김 */
+
+/* 전술보드 보기 방식 [기본 · 중계 화면 · 인물 3D] (2026-12-29) — 작전판 안 중계 화면 버튼은 이 화면에서 숨김 */
+.tb-mode { display: inline-flex; gap: 2px; padding: 3px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface2); }
+.tb-mode button { min-height: 32px; padding: 0 14px; border: 0; border-radius: 999px; background: transparent; color: var(--muted); font: 600 13px var(--font, inherit); cursor: pointer; white-space: nowrap; }
+.tb-mode button.on { background: var(--pri); color: var(--on-pri); }
+.tb-pad [data-3d] { display: none !important; }
+.tb-acts .tb-mode { flex: none; }
+@media (max-width: 700px) { .tb-acts .tb-mode { order: -2; grid-column: 1 / -1; width: 100%; } .tb-acts .tb-mode button { flex: 1; } }
+
+/* 아이디 찾기 (2026-12-29) */
+.fid-res { display: flex; flex-direction: column; gap: 8px; margin-top: 14px; }
+.fid-row { display: flex; flex-direction: column; gap: 2px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface2); }
+.fid-row b { font-size: 16px; letter-spacing: .02em; }
+.fid-row span { color: var(--pri); font-weight: 600; font-size: 13px; }
+.fid-help { margin-top: 14px; }
+.fid-help summary { cursor: pointer; color: var(--muted); font-size: 13px; }
