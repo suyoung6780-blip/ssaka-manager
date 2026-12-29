@@ -6052,3 +6052,15 @@ html:has(.studio.st-full) .modal-wrap, html:has(.studio.st-phone) .modal-wrap, h
 .bn-x:hover { color: var(--text); }
 .ad-bar { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 8px 12px; margin: 0 0 12px; border: 1px solid var(--line2); border-left: 3px solid var(--pri); border-radius: var(--r-sm); background: var(--surface2); font-size: 13px; }
 .ad-bar small { color: var(--muted); margin-left: 4px; }
+
+
+/* 일지: 1 몸 상태 · 자각도 [자각도 제출] → 2 일지 [일지 제출] (2026-12-29) */
+.body-send { display: flex; align-items: center; justify-content: flex-end; gap: 10px; flex-wrap: wrap; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); }
+.body-send small { flex: 1; min-width: 180px; line-height: 1.5; }
+.body-done { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 12px; border-radius: 12px; background: var(--surface2); }
+.body-done span { color: var(--pri); font-weight: 700; }
+.body-done span small { color: var(--muted); font-weight: 500; margin-left: 4px; }
+.body-done b { flex: 1; min-width: 160px; font-weight: 600; }
+:not(.ez) > form.daily [data-sec="body"].is-done > :not(.dsec-h):not(.body-done) { display: none; }
+[data-sec="body"]:not(.is-done) .body-done { display: none; }
+.ez .body-done { display: none; } /* 쉬운 쓰기: 장마다 따로 보이므로 접힌 줄은 숨김 */
