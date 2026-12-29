@@ -36,7 +36,7 @@ export function viewSess(box, s) {
 }
 export const sceneTag = (sc) => (sc?.kind === 'gk3d' ? '<span class="gk3d-tag">3D (GK)</span>' : '');
 
-const VER = '20261229a'; // 키퍼랩 택티컬을 바꿔 올릴 때마다 같이 올림 (브라우저에 남은 예전 파일 대신 새 파일)
+const VER = '20261230a'; // 키퍼랩 택티컬을 바꿔 올릴 때마다 같이 올림 (브라우저에 남은 예전 파일 대신 새 파일)
 const THREE_URL = 'https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js';
 let loading = null;
 const script = (src) => new Promise((ok, no) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => no(new Error('3D 엔진을 불러오지 못했어요')); document.head.appendChild(s); });
@@ -111,7 +111,7 @@ export function mountGK3D(box, initial = null, { editable = true, onChange = nul
   const renderSegs = () => {
     if (!pad) return;
     const st = pad.state;
-    $k('angles').innerHTML = Object.entries(T3.ANGLES).map(([id, a]) => `<button type="button" role="radio" aria-checked="${st.angle === id}" data-angle="${id}" title="${a.name}"><img src="${T3.boardImage({ angle: id, turf: st.turf }, 240, 150)}" alt="" /><span>${a.name}</span></button>`).join('');
+    $k('angles').innerHTML = (T3.anglesFor ? T3.anglesFor(st.turf) : Object.entries(T3.ANGLES)).map(([id, a]) => `<button type="button" role="radio" aria-checked="${st.angle === id}" data-angle="${id}" title="${a.name}"><img src="${T3.boardImage({ angle: id, turf: st.turf }, 240, 150)}" alt="" /><span>${a.name}</span></button>`).join('');
     $k('turf').innerHTML = Object.entries(T3.TURFS).map(([id, n]) => `<button type="button" role="radio" data-turf="${id}" aria-checked="${st.turf === id}">${n}</button>`).join('');
     syncUndo();
   };
