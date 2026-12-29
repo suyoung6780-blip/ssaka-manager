@@ -28,6 +28,7 @@
     cam.updateProjectionMatrix();
   }
   const r2 = (n) => Math.round(n * 100) / 100;
+  let FIG_RES = Math.min(window.devicePixelRatio || 1, 2); // 선수 그림 픽셀 배율 (저장할 때 잠깐 올림)
   const uid = () => Math.random().toString(36).slice(2, 9);
 
   /* ---------- 경기장 범위 · 시점 ---------- */
@@ -42,8 +43,27 @@
     top:   { name: "위에서", p: [0, 40, 25], t: [0, 0, 9] },
     half:  { name: "하프 코트", p: [0, 33, 78], t: [0, 0, 25], fig: 1.5 },
     full:  { name: "풀 코트", p: [104, 82, 52.5], t: [-2, 0, 52.5] },
+    // 12/29 각도 더: 골키퍼 눈 · 골대 뒤 · 측면 · 코너 · 가운데 · 풀 코트 위
+    gk:    { name: "골키퍼 뒤 · 눈높이", p: [0, 2.2, 0.15], t: [0, 0.5, 22] },
+    behind:{ name: "골대 뒤 · 높이", p: [0, 9.5, -13], t: [0, 0, 15] },
+    sL:    { name: "측면 · 왼쪽 터치라인", p: [40, 13, 16], t: [0, 0, 14] },
+    sR:    { name: "측면 · 오른쪽 터치라인", p: [-40, 13, 16], t: [0, 0, 14] },
+    cL:    { name: "코너 · 왼쪽", p: [31, 14, -7], t: [-3, 0, 15] },
+    cR:    { name: "코너 · 오른쪽", p: [-31, 14, -7], t: [3, 0, 15] },
+    mid:   { name: "가운데 · 비스듬히", p: [0, 30, 88], t: [0, 0, 52.5], fig: 1.4 },
+    ftop:  { name: "풀 코트 · 위에서", p: [0, 118, 62], t: [0, 0, 52.5], fig: 1.9 },
+    // 12/30 그라운드만 (잔디만 · 블랙만) 전용 두 칸: 가까이 · 멀리
+    // 그라운드만은 골대가 없으니 바닥 가운데(z 30 근처)를 봐요 → 앞 · 뒤 · 옆 어디로든 넉넉히 옮길 수 있게
+    // 12/30 대표: 어느 칸이든 같은 자리(바닥 가운데 PC)가 화면 정중앙 — 선수 몸 가운데(0.9m)를 겨눔
+    pfront:{ name: "정면", p: [0, 5.9, 45], t: [0, 0.9, 30], plain: 1 },
+    pabove:{ name: "약간 위", p: [0, 8.6, 47.5], t: [0, 0.9, 30], plain: 1 },
+    pside: { name: "사이드", p: [21, 8.0, 30], t: [0, 0.9, 30], plain: 1 },
+    pnear: { name: "위 · 가까이", p: [0, 11, 45], t: [0, 0.9, 30], plain: 1 },
+    pfar:  { name: "위 · 멀리", p: [0, 18, 57], t: [0, 0.9, 30], plain: 1 },
   };
-  const TURFS = { green: "초록 잔디", dark: "블랙" };
+  // 잔디 종류에 맞는 각도만 (그라운드만 → 가까이 · 멀리 두 칸)
+  const anglesFor = (turf) => Object.entries(ANGLES).filter(([, a]) => !!a.plain === !!(TURF_STYLE[turf] || {}).plain);
+  const TURFS = { green: "초록 잔디", dark: "블랙", green_plain: "잔디만", dark_plain: "블랙만" };
 
   function makeCamera(angle) {
     const a = ANGLES[angle] || ANGLES.L;
@@ -60,6 +80,9 @@
     green: { base: "#3f7a33", a: "#4a873c", b: "#437f36", line: "#f2f4ee", tint: 0xb4b4b4, floor: 0x24421e },
     dark:  { base: "#070707", a: "#0b0b0b", b: "#0f0f0f", line: "#e6e6e6", tint: 0x585858, floor: 0x020202 },
   };
+  // 12/29 그라운드만: 골대 · 선 없이 잔디(또는 블랙)만
+  TURF_STYLE.green_plain = { ...TURF_STYLE.green, plain: true };
+  TURF_STYLE.dark_plain = { ...TURF_STYLE.dark, plain: true };
   // 경기장 그림은 앞(골대 쪽)·뒤(반대편) 두 장으로 나눠서 가까운 시점도 선명하게
   const PITCH_PARTS = { near: { x: [-37, 37], z: [-6, 60] }, far: { x: [-37, 37], z: [60, 111] } };
   const texCache = new Map();
@@ -76,9 +99,13 @@
     g.scale(ppm, ppm);
     g.translate(-R.x[0], -R.z[0]);
     g.fillStyle = st.base; g.fillRect(R.x[0], R.z[0], W, H);
-    for (let i = -2; i < 23; i++) { g.fillStyle = i % 2 ? st.a : st.b; g.fillRect(R.x[0], i * 5.25, W, 5.25); }
+    // 그라운드만: 깎은 줄무늬도 없이 한 색 (12/30 대표: 줄이 어색)
+    // 그라운드만: 줄무늬를 선수 크기에 맞게 좁게 (1.5m)
+    if (st.plain) { for (let z = Math.floor(R.z[0] / 1.5) * 1.5, i = 0; z < R.z[1]; z += 1.5, i++) { g.fillStyle = i % 2 ? st.a : st.b; g.fillRect(R.x[0], z, W, 1.5); } }
+    else for (let i = -2; i < 23; i++) { g.fillStyle = i % 2 ? st.a : st.b; g.fillRect(R.x[0], i * 5.25, W, 5.25); }
     g.strokeStyle = st.line; g.fillStyle = st.line;
     g.lineWidth = 0.12;
+    if (!st.plain) {
     g.strokeRect(-34, 0, 68, 105);
     g.beginPath(); g.moveTo(-34, 52.5); g.lineTo(34, 52.5); g.stroke();
     g.beginPath(); g.arc(0, 52.5, 9.15, 0, Math.PI * 2); g.stroke();
@@ -95,6 +122,7 @@
       const corners = farEnd ? [[-34, -Math.PI / 2, 0], [34, Math.PI, Math.PI * 1.5]] : [[-34, 0, Math.PI / 2], [34, Math.PI / 2, Math.PI]];
       corners.forEach(([x, a0, a1]) => { g.beginPath(); g.arc(x, z(0), 1, a0, a1); g.stroke(); });
     });
+    }
     const tex = new T.CanvasTexture(c);
     tex.encoding = T.sRGBEncoding;
     tex.anisotropy = 8;
@@ -766,7 +794,8 @@
       const mirror = bl ? (bl[4] >= 0.5 ? eff(poseOf(bl[2], it.kind), bl[3]) : eff(a, bl[1])) : eff(a, it.mirror);
       if (bl && !b && bl[4] >= 0.5) a = poseOf(bl[2], it.kind);
       const cq = cam.getWorldQuaternion(new T.Quaternion());
-      const px = Math.min(260, Math.max(24, Math.round(ppm / 4) * 4));
+      // 12/30: 화면 픽셀 배율(레티나 · 저장할 때 더 촘촘히)만큼 선수 그림도 크게 그려서 선명하게
+      const fr = FIG_RES || 1, px = Math.min(260 * fr, Math.max(24, Math.round((ppm * fr) / 4) * 4));
       const rot = Math.round((it.rot || 0) * 60) / 60;
       const col = colors || KIT_DEFAULT[it.kind] || KIT_DEFAULT.own;
       const run = it._run && it._run.w > 0.03 ? { ph: Math.round(it._run.ph * 16) / 16 % 1, w: Math.round(it._run.w * 6) / 6 } : null;
@@ -1913,27 +1942,31 @@
     const floor = new T.Mesh(g.floor, floorMat);
     floor.position.y = -0.03; floor.receiveShadow = true;
     scene.add(floor);
-    const pitchMats = {};
+    const pitchMats = {}, pitchPlanes = [];
     Object.entries(PITCH_PARTS).forEach(([k, R]) => {
       const mat = (pitchMats[k] = new T.MeshStandardMaterial({ roughness: 1 }));
       const W = R.x[1] - R.x[0], H = R.z[1] - R.z[0];
       const plane = new T.Mesh(new T.PlaneGeometry(W, H).rotateX(-Math.PI / 2), mat);
       plane.position.set((R.x[0] + R.x[1]) / 2, 0, (R.z[0] + R.z[1]) / 2);
       plane.receiveShadow = true;
-      scene.add(plane);
+      scene.add(plane); pitchPlanes.push(plane);
     });
-    scene.add(goalFrame(3.66, 2.44, 2.0, 0.06));
+    const nearGoal = goalFrame(3.66, 2.44, 2.0, 0.06); scene.add(nearGoal);
     const farGoal = goalFrame(3.66, 2.44, 2.0, 0.06); farGoal.rotation.y = Math.PI; farGoal.position.z = 105; scene.add(farGoal);
     const itemsG = new T.Group();
     scene.add(itemsG);
 
     function setTurf(t) {
       const st = TURF_STYLE[t] || TURF_STYLE.green;
+      nearGoal.visible = farGoal.visible = !st.plain;
       Object.entries(pitchMats).forEach(([k, mat]) => { mat.map = pitchTexture(t, k); mat.color.setHex(st.tint); mat.needsUpdate = true; });
       // 경기장 밖 바닥도 잔디와 같은 색·조명으로 이어지게
       const fc = document.createElement("canvas"); fc.width = fc.height = 2;
       const fg = fc.getContext("2d"); fg.fillStyle = st.b; fg.fillRect(0, 0, 2, 2);
+      if (st.plain) { fg.fillStyle = st.a; fg.fillRect(0, 1, 2, 1); } // 그라운드만: 바닥 전체를 같은 1.5m 줄무늬로 (끝에 남는 민무늬 초록 없음)
       const ft = new T.CanvasTexture(fc); ft.encoding = T.sRGBEncoding;
+      pitchPlanes.forEach((pl) => (pl.visible = !st.plain));
+      if (st.plain) { ft.wrapS = ft.wrapT = T.RepeatWrapping; ft.repeat.set(1, 800 / 3); ft.magFilter = T.NearestFilter; ft.anisotropy = 8; }
       floorMat.map = ft; floorMat.color.setHex(st.tint); floorMat.needsUpdate = true;
       scene.background = new T.Color(st.floor);
       void floor;
@@ -2028,6 +2061,8 @@
 
   const imgCache = new Map();
   function boardImage(state, w = 640, h = 400) {
+    // 그라운드만 칸 그림: 빈 바닥이면 거리감이 안 보여서 골키퍼 · 공 하나를 예시로
+    if (state && !state.items && (ANGLES[state.angle] || {}).plain) state = { ...state, items: [{ kind: "gk", pose: "ready", x: 0, z: 30, rot: 0, label: "1" }, { kind: "ball", x: 1.6, z: 32.5 }] };
     const s = normalize(state);
     const key = JSON.stringify(s) + w + "x" + h;
     if (imgCache.has(key)) return imgCache.get(key);
@@ -2301,7 +2336,7 @@
     }
     function drawOver() {
       if (!playing) syncHeld(down && down.drag && down.drag.it);
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const dpr = EXS || Math.min(window.devicePixelRatio || 1, 2);
       if (over.width !== Math.round(W * dpr)) { over.width = Math.round(W * dpr); over.height = Math.round(H * dpr); }
       og.setTransform(dpr, 0, 0, dpr, 0, 0);
       og.clearRect(0, 0, W, H);
@@ -2405,6 +2440,7 @@
     }
     new ResizeObserver(() => resize()).observe(stage);
     window.addEventListener("resize", () => resize());
+    let EXS = null; // 저장용 픽셀 배율 — loop 가 첫 프레임에 drawOver 를 바로 부르므로 loop 보다 먼저 만들어야 함
     (function loop() {
       requestAnimationFrame(loop);
       // 페이지가 숨겨졌다 보이거나 창 크기가 바뀌면 다시 맞춤
@@ -2415,23 +2451,54 @@
       if (rec) needs = overNeeds = true; // 녹화 중엔 매 프레임 그려야 영상에 담김
       if (needs) { renderer.render(world.scene, camera); needs = false; }
       if (overNeeds) { drawOver(); overNeeds = false; }
-      if (rec) compose(rec.g);
+      if (rec) compose(rec.g, rec.R);
     })();
 
     /* ----- 저장: 3D 화면 + 2D 레이어를 한 장으로 합침 ----- */
-    const outSize = () => { const k = Math.min(window.devicePixelRatio || 1, 2); return [Math.round(W * k / 2) * 2, Math.round(H * k / 2) * 2]; };
-    function compose(g) {
-      const { width: w, height: h } = g.canvas;
-      g.drawImage(canvas, 0, 0, w, h);
-      g.drawImage(over, 0, 0, w, h);
+    // 12/30: 넓은 화면(가로로 긴 모니터 · 전체화면)에서도 저장은 보드 구도 16:10 만 — 옆으로 더 보이던 부분은 잘라 냄
+    // + 선수 · 선 · 표시가 있는 곳에 맞춰 조금 당겨서 (모든 장면 위치 포함 · 16:10 유지 · 최대 60%까지만 당김 → 화질 유지)
+    const fullRect = () => { let cw = W, ch = H; if (W / H > ASPECT) cw = H * ASPECT; else ch = W / ASPECT; return [(W - cw) / 2, (H - ch) / 2, cw, ch]; };
+    function cropRect() {
+      const full = fullRect(), [fx, fy, fw, fh] = full, P = [];
+      const add = (x, z, hgt) => { if (x == null || z == null) return; [0, hgt || 0].forEach((y) => { const v = V3(x, y, z).project(camera); if (v.z < 1 && v.z > -1) P.push([(v.x + 1) / 2 * W, (1 - v.y) / 2 * H]); }); };
+      const base = baseItems || state.items, hOf = (it) => (it && isPerson(it.kind) ? 2.2 : 0.6);
+      base.forEach((it) => add(it.x, it.z, hOf(it)));
+      (state.scenes || []).forEach((scn) => Object.entries(scn || {}).forEach(([id, q]) => { if (q && q.x != null) add(q.x, q.z, hOf(base.find((b) => b.id === id))); }));
+      (state.lines || []).forEach((l) => (l.pts || []).forEach((q) => add(q[0], q[1], 0)));
+      (state.marks || []).forEach((m) => add(m.x, m.z, 0.4));
+      // 경기장이면 골대 가까이 있을 때 골대도 같이
+      if (!(TURF_STYLE[state.turf] || {}).plain && base.some((it) => it.z < 20)) [-3.66, 3.66].forEach((x) => add(x, 0, 2.44));
+      if (!P.length) return full;
+      let x0 = Math.min(...P.map((q) => q[0])), x1 = Math.max(...P.map((q) => q[0])), y0 = Math.min(...P.map((q) => q[1])), y1 = Math.max(...P.map((q) => q[1]));
+      const m = Math.max(40, 0.1 * fw);
+      let bw = x1 - x0 + 2 * m, bh = y1 - y0 + 2 * m;
+      if (bw / bh > ASPECT) bh = bw / ASPECT; else bw = bh * ASPECT;
+      if (bw < fw * 0.6) { bw = fw * 0.6; bh = bw / ASPECT; }
+      if (bw >= fw) return full;
+      const cx = Math.min(fx + fw - bw, Math.max(fx, (x0 + x1) / 2 - bw / 2)), cy = Math.min(fy + fh - bh, Math.max(fy, (y0 + y1) / 2 - bh / 2));
+      return [cx, cy, bw, bh];
+    }
+    // 12/30 깨짐 고침: 저장할 때만 화면을 더 촘촘하게(픽셀 배율 EXS) 다시 그려서 잘라도 선명하게 — 늘려 붙이지 않음 (EXS 는 아래 loop 앞에서 만듦)
+    const baseDpr = () => Math.min(window.devicePixelRatio || 1, 2);
+    const hiRes = (pr) => { EXS = pr; FIG_RES = pr; renderer.setPixelRatio(pr); renderer.setSize(W, H, false); };
+    const loRes = () => { EXS = null; FIG_RES = baseDpr(); renderer.setPixelRatio(baseDpr()); renderer.setSize(W, H, false); dirty(); };
+    const exportPr = (cw, target, cap) => Math.min(cap, Math.max(baseDpr(), target / cw));
+    const outSize = (r, pr) => { const [, , cw, ch] = r || cropRect(), k = pr || baseDpr(); return [Math.round(cw * k / 2) * 2, Math.round(ch * k / 2) * 2]; };
+    function compose(g, r) {
+      const { width: w, height: h } = g.canvas, [cx, cy, cw, ch] = r || cropRect();
+      const part = (src) => { const sx = src.width / W, sy = src.height / H; g.drawImage(src, cx * sx, cy * sy, cw * sx, ch * sy, 0, 0, w, h); };
+      part(canvas);
+      part(over);
       if (window.GK3D_BRAND) try { window.GK3D_BRAND(g, w, h); } catch (e) { /* 로고 없이 */ }
     }
     function snapshot() {
-      const [w, h] = outSize();
+      const R = cropRect(), pr = exportPr(R[2], 2560, 4), [w, h] = outSize(R, pr);
       const c = document.createElement("canvas"); c.width = w; c.height = h;
       const s0 = sel; sel = null; // 선택 표시는 빼고
+      hiRes(pr);
       renderer.render(world.scene, camera); drawOver();
-      compose(c.getContext("2d"));
+      compose(c.getContext("2d"), R);
+      loRes();
       sel = s0; dirty();
       return new Promise((res) => c.toBlob(res, "image/png"));
     }
@@ -2441,20 +2508,20 @@
       const type = recType();
       if (!type || rec) return null;
       if (playing) stop();
-      const [w, h] = outSize();
+      const R = cropRect(), pr = exportPr(R[2], 1920, 3), [w, h] = outSize(R, pr);
       const c = document.createElement("canvas"); c.width = w; c.height = h;
       const g = c.getContext("2d");
-      const s0 = sel; sel = null; dirty();
-      renderer.render(world.scene, camera); drawOver(); compose(g);
-      if (!play()) { sel = s0; dirty(); return false; }
+      const s0 = sel; sel = null; hiRes(pr); dirty();
+      renderer.render(world.scene, camera); drawOver(); compose(g, R);
+      if (!play()) { sel = s0; loRes(); return false; }
       const mr = new MediaRecorder(c.captureStream(30), { mimeType: type, videoBitsPerSecond: 12e6 }); // 싸카매니저: 영상 화질 조금 올림
       const parts = [];
       mr.ondataavailable = (e) => { if (e.data.size) parts.push(e.data); };
-      rec = { g, mr };
+      rec = { g, mr, R };
       mr.start();
       return new Promise((res) => {
         mr.onstop = () => res(new Blob(parts, { type: type.split(";")[0] }));
-        rec.done = () => { rec = null; sel = null; setTimeout(() => mr.state !== "inactive" && mr.stop(), 300); };
+        rec.done = () => { rec = null; sel = null; loRes(); setTimeout(() => mr.state !== "inactive" && mr.stop(), 300); };
       });
     }
 
@@ -2659,6 +2726,7 @@
     function spawnPoint(kind) {
       const n = state.items.length;
       const jitter = [((n * 37) % 7 - 3) * 0.8, ((n * 53) % 5 - 2) * 0.8];
+      if ((TURF_STYLE[state.turf] || {}).plain) return n ? clampXZ(jitter[0], 30 + jitter[1]) : [0, 30]; // 그라운드만: 첫 선수는 정확히 가운데 · 다음부터 그 둘레
       if (kind === "gk") return clampXZ(jitter[0] * 0.6, 2.2 + Math.abs(jitter[1]) * 0.4);
       const c = groundAtPx(W * 0.5, H * 0.58) || [0, 9];
       return clampXZ(c[0] + jitter[0], c[1] + jitter[1]);
@@ -3451,7 +3519,22 @@
         camera = makeCamera(a); fitCam(camera, W / H);
         rebuildAll(); renderToolbar();
       },
-      setTurf(t) { if (!TURF_STYLE[t]) return; pushUndo(); state.turf = t; world.setTurf(t); dirty(); },
+      setTurf(t) {
+        if (!TURF_STYLE[t]) return; pushUndo(); state.turf = t; world.setTurf(t);
+        // 그라운드만 ↔ 경기장: 각도도 그 종류의 첫 칸으로
+        if (!!(ANGLES[state.angle] || {}).plain !== !!TURF_STYLE[t].plain) {
+          // 그라운드만 ↔ 경기장: 화면 가운데가 25m 달라서, 놓은 선수 · 선 · 표시도 같이 옮겨 그대로 보이게 (사라지지 않게)
+          const dz = TURF_STYLE[t].plain ? 25 : -25, mv = (q) => { if (q && q.z != null) q.z = Math.min(BOARD.z[1] - 1, Math.max(BOARD.z[0] + 0.5, r2(q.z + dz))); };
+          const mvP = (pt) => { if (Array.isArray(pt)) pt[1] = Math.min(BOARD.z[1] - 1, Math.max(BOARD.z[0] + 0.5, r2(pt[1] + dz))); };
+          new Set([...(state.items || []), ...(baseItems || [])]).forEach(mv);
+          (state.scenes || []).forEach((scn) => Object.values(scn || {}).forEach(mv));
+          (state.lines || []).forEach((l) => (l.pts || []).forEach(mvP));
+          (state.marks || []).forEach(mv);
+          (state.zones || []).forEach((zn) => { mvP(zn.a); mvP(zn.b); });
+          state.angle = TURF_STYLE[t].plain ? "pabove" : "fbox"; camera = makeCamera(state.angle); fitCam(camera, W / H); rebuildAll(); renderToolbar();
+        }
+        dirty();
+      },
       getState: () => { const o = JSON.parse(snap()); delete o._sc; return o; },
       load(s) { pushUndo(); load(s); },
       undo() { const prev = undoS.pop(); if (!prev) return false; redoS.push(snap()); load(JSON.parse(prev)); onChange && onChange(); return true; },
@@ -3472,5 +3555,5 @@
 
   // 3D 선수를 불러오면 썸네일 · 아이콘을 새로 그림
   GK3D.ready.then((ok) => { if (ok) { imgCache.clear(); figIconCache.clear(); } });
-  window.Tactics3D = { ready: GK3D.ready, createPad, boardImage, figureIcon, ANGLES, TURFS, POSES, EQUIP, POSE_ART, normalize };
+  window.Tactics3D = { ready: GK3D.ready, createPad, boardImage, figureIcon, ANGLES, anglesFor, TURFS, POSES, EQUIP, POSE_ART, normalize };
 })();
