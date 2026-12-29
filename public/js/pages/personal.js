@@ -73,7 +73,7 @@ export function profile(el) {
 //  컨디션 · 자각도 · 수면 · 부상 · 훈련 시간 · 키 · 몸무게 + 경기(상대 · 점수 · 출전 시간 · 골 · 도움 개수 · 평점)
 // 부상 · 휴식으로 쉰 날 (쉬운 쓰기 첫 장에서 고름) — 짧게: 이유 · 한 줄 · 컨디션 · 잠 · 아픈 정도
 export const REST = { injury: '부상', sick: '아파서', rest: '휴식' };
-const RECORD_KEYS = ['date', 'uid', 'name', 'kind', 'condition', 'rpe', 'injury', 'injuryPart', 'injuryParts', 'hurt', 'hurtTrained', 'sleep', 'sleepMin', 'bedtime', 'wakeTime', 'sleepQ', 'trainMin', 'absent', 'height', 'weight', 'submitted'];
+const RECORD_KEYS = ['date', 'uid', 'name', 'kind', 'condition', 'rpe', 'injury', 'injuryPart', 'injuryParts', 'hurt', 'hurtTrained', 'sleep', 'sleepMin', 'bedtime', 'wakeTime', 'sleepQ', 'trainMin', 'absent', 'height', 'weight', 'submitted', 'bodySubmitted'];
 const MATCH_KEYS = ['opponent', 'type', 'gf', 'ga', 'minutes', 'position', 'rating'];
 // 개인 계정 칸에 올리기: 숫자 기록(+ share 면 일지 글까지)으로 통째로 바꿈 — 보호자가 단 한마디 · 확인 표시는 그대로 둠
 //  (merge 로 올리면 예전에 보여준 글이 남으므로 매번 새로 씀)
@@ -273,7 +273,7 @@ export async function daily(el, _p, date0) {
   const matchSched = sc.docs.map((d) => d.data()).filter((x) => x.kind === '경기');
   const isMatchDay = games.length > 0 || matchSched.length > 0;
   const tabNow = dailyTab[date] || l.kind || (isMatchDay ? 'match' : 'train');
-  const status = l.checked ? ['done', '코치 검사 완료'] : l.submitted ? ['sent', `제출함 · 코치 검사 대기`] : cur.exists() ? ['draft', '작성 중 (아직 제출 안 함)'] : ['none', '아직 작성 안 함'];
+  const status = l.checked ? ['done', '코치 검사 완료'] : l.submitted ? ['sent', `제출함 · 코치 검사 대기`] : l.bodySubmitted ? ['draft', '자각도는 제출함 · 일지는 아직 (다 쓰면 일지 제출)'] : cur.exists() ? ['draft', '작성 중 (아직 제출 안 함)'] : ['none', '아직 작성 안 함'];
   const nextDate = planDates.find((d) => d > date);
   const hasPlan = plans.some((p) => (p.blocks || []).length);
 
@@ -294,8 +294,9 @@ export async function daily(el, _p, date0) {
   </nav>
   <form class="daily">
     <div class="dbody">
-      <section class="card" data-sec="body">
-        <h3 class="dsec-h"><b>1</b>몸 상태</h3>
+      <section class="card ${l.bodySubmitted || l.submitted ? 'is-done' : ''}" data-sec="body">
+        <h3 class="dsec-h"><b>1</b>몸 상태 · 자각도</h3>
+        ${l.bodySubmitted || l.submitted ? `<div class="body-done"><span>✓ 제출함${l.bodySubmittedAt || l.submittedAt ? ` <small>${fmtTime(l.bodySubmittedAt || l.submittedAt)}</small>` : ''}</span><b>${[l.condition ? `컨디션 ${l.condition}` : '', l.rpe ? `자각도 ${l.rpe}` : (l.hurt || l.absent ? '자각도 없음' : ''), l.sleepMin ? `잠 ${Math.floor(l.sleepMin / 60)}시간${l.sleepMin % 60 ? ` ${l.sleepMin % 60}분` : ''}` : ''].filter(Boolean).join(' · ')}</b><button type="button" class="btn ghost sm" data-body-edit>고치기</button></div>` : ''}
         <div data-ez="rest" class="rest-box" ${l.rest ? '' : 'hidden'}><input type="hidden" name="restOn" value="${l.rest ? '1' : ''}">
           <h4>오늘 쉰 이유</h4><div class="pick-chips rest-pick">${Object.entries(REST).map(([v, t]) => `<label><input type="radio" name="rest" value="${v}" ${l.rest === v ? 'checked' : ''}><span>${t}</span></label>`).join('')}</div>
           <label class="rest-note">코치님께 한 줄 <small class="muted">(어디가 어떤지 · 병원 · 언제 복귀)</small><textarea name="restNote" rows="3" placeholder="예) 발목이 부어서 병원 다녀왔어요. 이번 주는 쉬어요.">${esc(l.restNote || '')}</textarea></label></div>
@@ -322,6 +323,7 @@ export async function daily(el, _p, date0) {
         <div data-ez="inj"><h4>부상도 <small class="muted">0 없음 ~ 10 출전 불가</small></h4>
         ${scale('injury', 11, l.injury ?? 0)}</div>
         <div data-ez="part">${bodyMapHtml(l.injuryParts || [])}<label>부상 부위 <small class="muted">그림에서 고르면 저절로 적혀요 · 더 적어도 돼요</small><input name="injuryPart" value="${esc(l.injuryPart || '')}" placeholder="예) 왼쪽 발목 · 착지하다 삐끗"></label></div>
+        ${l.submitted ? '' : `<div class="body-send" data-ez="bodysend"><small class="muted">훈련 · 경기 끝나면 바로 제출! 일지는 지금 이어서 써도, 나중에 써도 돼요.</small><button type="button" class="btn" data-body-submit>${l.bodySubmitted ? '자각도 다시 제출' : '자각도 제출'}</button></div>`}
       </section>
     </div>
 
@@ -403,7 +405,7 @@ export async function daily(el, _p, date0) {
     </section>
     ${parentLinked() ? `<label class="mini-switch pl-send" data-ez="send"><input type="checkbox" name="toParent" ${l.toParent === false ? '' : 'checked'}> 개인 계정에도 기록 올리기 <small class="muted">(${esc(parentLinked().owner)} · 숫자 기록만)</small></label>` : ''}
     ${parentLinked() || privJ ? `<label class="mini-switch pl-send" data-ez="send"><input type="checkbox" name="shareText" ${l.shared ? 'checked' : ''}> 이 일지 글도 보호자님께 보여주기 <small class="muted">(꺼 두면 글은 나만 봐요)</small></label>` : ''}
-    <div class="row end daily-save" data-sec="submit" data-ez="send"><span class="dsave-st" data-save-st></span><small class="auto-st" data-auto-st></small><button class="btn ghost" data-save>임시 저장</button><button class="btn" data-submit>${l.submitted ? '다시 제출' : '제출하기'}</button></div>
+    <div class="row end daily-save" data-sec="submit" data-ez="send"><span class="dsave-st" data-save-st></span><small class="auto-st" data-auto-st></small><button class="btn ghost" data-save>임시 저장</button><button class="btn" data-submit>${l.submitted ? '일지 다시 제출' : '일지 제출'}</button></div>
   </form>`;
 
   const form = el.querySelector('form');
@@ -476,21 +478,29 @@ export async function daily(el, _p, date0) {
   syncPlay();
   el.querySelector('[data-date]').onchange = (e) => e.target.value && daily(el, _p, e.target.value);
   // 1 몸 상태 → 2 일지 → 3 제출: 어디까지 썼는지 위 단계와 아래 저장 줄에 보여 줌
-  const syncSteps = () => {
+  // 일지(훈련 · 경기)를 조금이라도 썼는지 — 안 썼으면 [제출하기]는 자각도 · 몸 상태만 제출
+  const journalWritten = () => {
     const on = (n) => !!form.querySelector(`[name="${n}"]:checked`);
     const kind = form.querySelector('[name=kind]:checked')?.value || 'train';
     const part = el.querySelector(`[data-part="${kind}"]`);
+    if (!part) return false;
     const typed = (box) => [...box.querySelectorAll('textarea')].some((x) => x.value.trim());
-    const body = on('condition') && form.bedtime.value && form.wakeTime.value;
-    const jour = kind === 'match' ? on('m_played') || on('m_rating') || typed(part) || !!part.querySelector('.gl-row')
+    return kind === 'match' ? on('m_played') || on('m_rating') || typed(part) || !!part.querySelector('.gl-row')
       : typed(part.querySelector('[data-mysess]') || part) || !!part.querySelector('[data-mysess] input[type=radio]:checked');
-    const st = { body: [body, body ? '다 썼어요' : '컨디션 · 잠'], journal: [jour, jour ? '쓰는 중' : '아직'], submit: [!!l.submitted, l.checked ? '검사 완료' : l.submitted ? '제출함' : '아직'] };
+  };
+  const syncSteps = () => {
+    if (!form.isConnected) return; // 다시 그린 뒤 예전 화면의 늦은 호출은 무시
+    const on = (n) => !!form.querySelector(`[name="${n}"]:checked`);
+    const kind = form.querySelector('[name=kind]:checked')?.value || 'train';
+    const body = on('condition') && form.bedtime.value && form.wakeTime.value;
+    const jour = journalWritten();
+    const st = { body: [body || !!l.bodySubmitted, l.bodySubmitted || l.submitted ? '제출함' : body ? '다 썼어요' : '컨디션 · 잠'], journal: [jour, jour ? '쓰는 중' : '아직'], submit: [!!l.submitted, l.checked ? '검사 완료' : l.submitted ? '제출함' : '아직'] };
     Object.entries(st).forEach(([k, [ok, t]]) => { const a = el.querySelector(`[data-step="${k}"]`); a.classList.toggle('ok', !!ok); a.querySelector('small').textContent = t; });
     const nxt = !body ? 'body' : !jour ? 'journal' : 'submit';
     el.querySelectorAll('[data-step]').forEach((a) => a.classList.toggle('now', a.dataset.step === nxt));
     el.querySelector('[data-step="journal"] span').firstChild.textContent = kind === 'match' ? '경기 일지' : '훈련 일지';
     const ss = el.querySelector('[data-save-st]');
-    if (ss) ss.textContent = !body ? '1 몸 상태부터 적어요' : !jour ? `2 ${kind === 'match' ? '경기' : '훈련'} 일지를 적어요` : l.submitted ? '고쳤으면 다시 제출' : '다 쓰면 제출하기';
+    if (ss) ss.textContent = !jour ? (l.bodySubmitted ? '자각도 제출함 · 일지는 편할 때 적어서 제출' : '자각도는 위 [자각도 제출]로 먼저 낼 수 있어요') : l.submitted ? '고쳤으면 다시 제출' : '다 쓰면 일지 제출';
   };
   form.addEventListener('input', syncSteps); form.addEventListener('change', syncSteps); form.addEventListener('click', () => setTimeout(syncSteps, 0));
   el.querySelectorAll('[data-step]').forEach((a) => (a.onclick = () => el.querySelector(`[data-sec="${a.dataset.step}"]`)?.scrollIntoView({ behavior: 'smooth', block: a.dataset.step === 'submit' ? 'end' : 'start' })));
@@ -598,7 +608,7 @@ export async function daily(el, _p, date0) {
   // 휴대폰 쉬운 쓰기: 한 장에 질문 하나 (훈련 일지) — 저장 · 검사는 아래 그대로
   const uniq = (a) => [...new Map(a.filter((x) => x.name).map((x) => [x.name, x])).values()];
   mountEasy(el, form, {
-    date, dateLabel: fmtDay(date), submitted: !!l.submitted,
+    date, dateLabel: fmtDay(date), submitted: !!l.submitted, bodySubmitted: !!l.bodySubmitted,
     // 첫 장 '오늘은 무엇을 했어요?' — 이미 골랐거나 써 둔 날이면 건너뜀 · 앱이 아는 오늘 일정은 힌트로
     kindChosen: !!(dailyTab[date] || l.kind || l.rest), restInit: !!l.rest, matchDay: isMatchDay, trainDay: hasPlan,
     kindHint: isMatchDay ? `오늘 일정에 경기가 있어요${matchSched[0]?.title ? ` · ${matchSched[0].title}` : games[0]?.opponent ? ` · vs ${games[0].opponent}` : ''}` : hasPlan ? '코치님이 올린 오늘 훈련이 있어요' : '',
@@ -706,7 +716,7 @@ export async function daily(el, _p, date0) {
       } : {}),
       sessions: sess,
       match,
-      ...(submit ? { submitted: true, submittedAt: serverTimestamp() } : {}),
+      ...(submit ? { submitted: true, submittedAt: serverTimestamp(), ...(l.bodySubmitted ? {} : { bodySubmitted: true, bodySubmittedAt: serverTimestamp() }) } : {}),
     };
     // 훈련 · 경기 둘 다 남김 (예전엔 고른 쪽만 남기고 다른 쪽을 지워서, 경기 일지를 쓰고 [훈련] 탭에서 저장하면 경기 일지가 사라졌음)
     // 쓴 게 없는 쪽만 비움
@@ -760,9 +770,35 @@ export async function daily(el, _p, date0) {
   document.addEventListener('visibilitychange', flushOut, { signal: el._jAbort.signal });
   window.addEventListener('pagehide', () => el._jFlush?.(), { signal: el._jAbort.signal });
   state.cleanup.push(() => { el._jFlush?.(); el._jFlush = null; el._jAbort?.abort(); });
+  // 자각도 · 몸 상태 먼저 제출 (일지는 나중에 [제출하기]) — 훈련 · 경기 끝나면 바로 내도록
+  const bodySubmit = async (b) => {
+    clearTimeout(autoT);
+    const r = collect(false); if (!r) return;
+    const { data, PL, toParent, shareText } = r;
+    const noRpe = data.rest || data.absent || (data.hurt && data.hurtTrained === false) || (data.kind === 'match' && data.match?.played === false);
+    if (!noRpe && !data.rpe) { el.querySelector('[data-rpe-box]')?.scrollIntoView({ behavior: 'smooth', block: 'center' }); return toast('자각도(1~10)를 먼저 골라 주세요.'); }
+    if (!data.condition && !data.rest) { el.querySelector('[data-scale="condition"]')?.scrollIntoView({ behavior: 'smooth', block: 'center' }); return toast('오늘 컨디션도 골라 주세요.'); }
+    Object.assign(data, { bodySubmitted: true, bodySubmittedAt: serverTimestamp() });
+    const btns = [b, ...form.querySelectorAll('.daily-save .btn')].filter(Boolean); const label = b?.textContent; btns.forEach((x) => { x.disabled = true; }); if (b) b.textContent = '제출하는 중…';
+    dirty = false;
+    try {
+      await writeLog(data);
+      if (privJ) await pushToSpace(tid, data, shareText);
+      if (PL && toParent) await pushToSpace(PL.id, data, shareText, { fromTeam: state.team.name || '' }).catch(() => {});
+      toast('자각도를 제출했어요! 일지는 편할 때 천천히 적어서 [일지 제출]을 눌러 주세요.');
+      daily(el, _p, date);
+    } catch (err) { fail(err); btns.forEach((x) => { x.disabled = false; }); if (b && label) b.textContent = label; }
+  };
+  el.querySelector('[data-body-submit]')?.addEventListener('click', (e) => bodySubmit(e.currentTarget));
+  el.querySelector('[data-body-edit]')?.addEventListener('click', () => el.querySelector('[data-sec="body"]')?.classList.remove('is-done'));
   form.onsubmit = async (e) => {
     e.preventDefault();
     const submit = !!e.submitter?.hasAttribute('data-submit');
+    // 일지를 아직 안 썼으면 [일지 제출] 대신 안내 (자각도만 내려면 위 [자각도 제출])
+    if (submit && !l.submitted && !journalWritten() && form.querySelector('[name=restOn]')?.value !== '1') {
+      el.querySelector('[data-sec="journal"]')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      return toast('일지를 먼저 적어 주세요. 자각도만 내려면 위 [자각도 제출]을 눌러요.');
+    }
     clearTimeout(autoT);
     const r = collect(submit); if (!r) return;
     dirty = false;
@@ -1080,7 +1116,7 @@ export async function journalCheck(el, _p, date0) {
   <div class="jcards">
     ${sortGroups(players, getSort('journal')).map(([gt, ps]) => `${gt ? `<h3 class="sort-h">${esc(gt)} <small>${ps.length}명</small></h3>` : ''}${ps.map((p) => {
       const l = logs[p.id];
-      const st = !l ? ['none', '작성 안 함'] : !l.submitted ? ['draft', '작성 중 · 미제출'] : l.checked ? ['done', '검사 완료'] : ['sent', '제출함 · 검사 대기'];
+      const st = !l ? ['none', '작성 안 함'] : !l.submitted ? ['draft', l.bodySubmitted ? '자각도 제출 · 일지 작성 중' : '작성 중 · 미제출'] : l.checked ? ['done', '검사 완료'] : ['sent', '제출함 · 검사 대기'];
       const warn = l && (l.hurt || l.injury >= 5 || l.condition <= 2 || (sleepOf(l) != null && sleepOf(l) < SHORT_SLEEP));
       const wrote = l?.sessions ? Object.values(l.sessions).filter((x) => x.good || x.hard || x.next || x.did).length : 0;
       const asks = [...Object.entries(l?.sessions || {}), ...(l?.match?.scenes || []).filter((sc) => sc.key).map((sc) => [`m_${sc.key}`, sc])].filter(([k, x]) => x.ask && !(l.answers || {})[k]?.text).length;
