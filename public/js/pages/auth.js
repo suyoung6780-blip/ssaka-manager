@@ -61,7 +61,7 @@ export function login(el) {
     <button class="btn full">로그인</button>
     <div class="expel-note" data-expel hidden></div>
     <div class="row between small">
-      <button type="button" class="link-btn" data-reset>비밀번호 찾기</button>
+      <span><button type="button" class="link-btn" data-findid>아이디 찾기</button> <span class="muted">·</span> <button type="button" class="link-btn" data-reset>비밀번호 찾기</button></span>
       <a href="#/signup">회원가입 →</a>
     </div>
     <p class="center small"><a href="#/terms" class="muted">이용약관</a> <span class="muted">·</span> <a href="#/privacy" class="muted">개인정보 처리방침</a></p>
@@ -96,6 +96,7 @@ export function login(el) {
       fail(err);
     }
   };
+  el.querySelector('[data-findid]').onclick = () => findId((email) => { if (email) form.email.value = email; });
   el.querySelector('[data-reset]').onclick = async () => {
     const email = form.email.value.trim();
     if (!email) { form.email.focus(); return toast('위에 가입한 이메일을 먼저 입력하세요.'); }
@@ -280,6 +281,43 @@ export function completeProfile(el) {
       go(d.under14 ? '/' : d.role === 'player' ? '/team/join' : d.parent ? '/team/new' : '/');
     } catch (err) { fail(err); }
   };
+}
+
+// ───────── 아이디(가입 이메일) 찾기 ─────────
+// 이름 + 팀 코드(10자리) → 서버가 맞는 사람의 이메일을 일부 가려서 + 가입 방법(이메일 · 카카오 · 구글) (api/find_id.py)
+const HOW = { kakao: ['카카오로 가입했어요', '로그인 화면의 [카카오로 시작하기]를 눌러요'], google: ['구글로 가입했어요', '로그인 화면의 [Google로 시작하기]를 눌러요'], email: ['이메일로 가입했어요', '아래 이메일로 로그인해요 · 비밀번호를 잊었으면 [비밀번호 찾기]'] };
+export function findId(done) {
+  const m = modal(`<span class="eyebrow">FIND ID</span><h2>아이디 찾기</h2>
+    <p class="muted small">싸카매니저는 <b>가입한 이메일이 아이디</b>예요. 팀에 들어갈 때 쓴 <b>이름</b>과 <b>팀 코드</b>를 넣으면 가입한 이메일을 알려 드려요.</p>
+    <form class="stack" data-fid>
+      <label>이름 <small class="muted">(팀에서 쓰는 이름 그대로)</small><input name="name" required maxlength="20" autocomplete="name"></label>
+      <label>팀 코드 <small class="muted">(10자리 · 처음 팀에 들어갈 때 받은 코드)</small><input name="code" required maxlength="10" autocapitalize="off" autocomplete="off" placeholder="예) Xk7mQ2pR9a"></label>
+      <button class="btn full">찾기</button>
+    </form>
+    <div data-fid-out></div>
+    <details class="fid-help"><summary>팀 코드를 모르면?</summary>
+      <ol class="guide-steps">
+        <li><b>팀 코치님께 물어보세요</b><small>코치님 화면 › <b>락커룸</b> 위에 [팀 코드 복사] 버튼이 있어요. 처음 받은 <b>초대 메시지</b>(카톡 등)에도 적혀 있어요.</small></li>
+        <li><b>그래도 안 되면 운영자에게</b><small><a href="mailto:suyoung6780@gmail.com?subject=${encodeURIComponent('[싸카매니저] 아이디 찾기')}">suyoung6780@gmail.com</a> 으로 이름 · 팀 이름 · 가입한 때를 보내 주시면 확인해서 알려 드려요.</small></li>
+        <li><b>아직 팀에 안 들어갔다면</b><small>쓰던 이메일들로 [비밀번호 찾기]를 해 보세요 — 가입한 이메일이면 재설정 메일이 와요.</small></li>
+      </ol></details>`);
+  const f = m.el.querySelector('[data-fid]'); const out = m.el.querySelector('[data-fid-out]');
+  f.onsubmit = async (e) => {
+    e.preventDefault();
+    const name = f.name.value.trim(); const code = f.code.value.trim();
+    if (!/^[A-Za-z0-9]{10}$/.test(code)) { f.code.focus(); return toast('팀 코드 10자리(영문 · 숫자)를 확인해 주세요.'); }
+    const b = f.querySelector('.btn'); b.disabled = true; b.textContent = '찾는 중…';
+    try {
+      const r = await fetch('/api/find_id', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, code }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok || !j.ok) throw new Error(j.message || '지금은 찾을 수 없어요. 잠시 후 다시 해 주세요.');
+      out.innerHTML = j.found.length ? `<div class="fid-res">${j.found.map((x) => `<div class="fid-row"><b>${esc(x.email || '이메일 없음')}</b><span>${esc((HOW[x.how] || ['', ''])[0])}</span><small class="muted">${esc((HOW[x.how] || ['', '로그인 화면에서 같은 방법으로 로그인해요'])[1])}</small></div>`).join('')}</div>
+          <p class="muted small">개인정보 보호를 위해 이메일 일부를 가렸어요.</p>`
+        : '<p class="plan-alert">맞는 계정을 찾지 못했어요. 이름(띄어쓰기까지)과 팀 코드를 다시 확인해 주세요. 계속 안 되면 아래 [팀 코드를 모르면?]을 봐 주세요.</p>';
+    } catch (err) { fail(err); } finally { b.disabled = false; b.textContent = '찾기'; }
+  };
+  done?.();
+  return m;
 }
 
 // ───────── 비밀번호 재설정 ─────────

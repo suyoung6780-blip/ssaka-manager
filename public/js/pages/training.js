@@ -71,7 +71,7 @@ export async function board(el) {
     <div class="tb-bar">
       <p class="muted small">마음대로 그리고 <b>훈련 프로그램으로 저장</b>하면 옆 칸 [훈련 프로그램]에 들어가요 · 그리던 것은 자동으로 보관돼요</p>
       <div class="tb-acts">
-        ${gk3dAllowed() ? '<button class="btn ghost sm" data-tb-3d title="골키퍼 장면을 3D 선수로 그려요">3D (GK)</button>' : ''}
+        <div class="tb-mode" role="group" aria-label="보기 방식"><button type="button" class="on" data-tbm="flat">기본</button><button type="button" data-tbm="cast" title="관중석이 있는 경기장을 위에서 내려다보기 (그대로 그리고 옮길 수 있어요)">중계 화면</button>${gk3dAllowed() ? '<button type="button" data-tbm="3d" data-tb-3d title="선수를 3D 인물로 그려요 (골키퍼 · 피지컬)">인물 3D</button>' : ''}</div>
         <button class="btn ghost sm" data-tb-img>이미지로 저장</button>
         <button class="btn ghost sm" data-tb-vid>영상으로 저장</button>
         <button class="btn sm" data-tb-save>훈련 프로그램으로 저장</button>
@@ -84,22 +84,37 @@ export async function board(el) {
   let pad = createPad(box, init || fresh(), { motion: true, draft: BOARD_KEY(), exportTitle: '작전판' });
   const vidBtn = el.querySelector('[data-tb-vid]');
   let pad3now = () => null; // 3D (GK) 작전판 (켜 본 뒤에만)
-  // 3D (GK): 새 창 대신 같은 자리 · 같은 크기로 바꿔 보여 줌 (다시 누르면 2D 작전판) · 그리던 3D는 이 기기에 보관
+  // 보기 방식 세 가지 [기본 · 중계 화면 · 인물 3D] — 중계 화면 버튼은 작전판 안 도구 줄에 숨어 찾기 어려워서 위로 (12/29 대표)
+  const castBtn = () => box.querySelector('[data-3d]'); // 작전판 안의 원래 중계 화면 버튼 (이 화면에서는 숨기고 위 버튼으로 누름)
+  const is3d = () => !el.querySelector('[data-pad3d]').hidden;
+  const syncSeg = () => {
+    const m = is3d() ? '3d' : castBtn()?.classList.contains('on') ? 'cast' : 'flat';
+    el.querySelectorAll('[data-tbm]').forEach((b) => b.classList.toggle('on', b.dataset.tbm === m));
+  };
+  let setMode = null;
+  el.querySelectorAll('[data-tbm]').forEach((b) => b.addEventListener('click', async () => {
+    const m = b.dataset.tbm; if (m === '3d') return; // 인물 3D 는 아래에서 처리
+    if (is3d() && setMode) await setMode('2d');
+    const c = castBtn(); if (c && c.classList.contains('on') !== (m === 'cast')) c.click();
+    syncSeg();
+  }));
+  if (!castBtn()) el.querySelector('[data-tbm="cast"]')?.remove();
+  syncSeg();
+  // 인물 3D: 새 창 대신 같은 자리 · 같은 크기로 바꿔 보여 줌 · 그리던 3D는 이 기기에 보관
   const b3 = el.querySelector('[data-tb-3d]');
   if (b3) {
     const KEY3 = `ssaka-gk3d:${BOARD_KEY()}`, MODE = `ssaka-tb-mode:${BOARD_KEY()}`; // 3D로 그리다 뒤로 가도: 같은 창에서 다시 오면 3D 그대로 (새로 열면 2D)
     const box2 = box, box3 = el.querySelector('[data-pad3d]');
     let pad3 = null;
     pad3now = () => pad3;
-    const setMode = async (m) => {
+    setMode = async (m) => {
       const on = m === '3d';
       box2.hidden = on; box3.hidden = !on;
       el.querySelectorAll('[data-tb-img], [data-tb-vid]').forEach((x) => { x.style.display = on ? 'none' : ''; }); // 3D는 작전판 안에 이미지 · 영상 저장이 있음 // 3D는 작전판 안에 이미지 · 영상 저장이 있음
-      b3.textContent = on ? '2D 작전판으로' : '3D (GK)';
+      syncSeg();
       const tip = el.querySelector('.tb-bar p');
       tip.dataset.two ||= tip.innerHTML;
-      tip.innerHTML = on ? '<b>3D (GK)</b> — 골키퍼 장면을 3D 선수로 그려요 · 이미지 · 영상은 작전판 안 버튼으로 저장 · 그리던 것은 이 기기에 보관돼요' : tip.dataset.two;
-      b3.classList.toggle('on', on);
+      tip.innerHTML = on ? '<b>인물 3D</b> — 골키퍼 · 피지컬 장면을 3D 인물로 그려요 · 이미지 · 영상은 작전판 안 버튼으로 저장 · 그리던 것은 이 기기에 보관돼요' : tip.dataset.two;
       try { sessionStorage.setItem(MODE, m); } catch { /* */ }
       if (on && !pad3) {
         const { mountGK3D } = await import('../gk3d.js');
@@ -108,7 +123,7 @@ export async function board(el) {
       }
       if (on) pad3?.refresh();
     };
-    b3.onclick = () => setMode(box3.hidden ? '3d' : '2d');
+    b3.onclick = () => setMode('3d');
     let last = null; try { last = sessionStorage.getItem(MODE); } catch { /* */ }
     if (last === '3d') setMode('3d');
   }
