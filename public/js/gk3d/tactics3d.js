@@ -1,8 +1,9 @@
 /* =========================================================
    KEEPER LAB — Tactical Pad (three.js r128)
-   싸카매니저 3D (GK): 키퍼랩 js/tactics3d.js 를 그대로 복사해 씀 — 바꾼 곳은 두 군데뿐
-     ① BASE: window.GK3D_BASE (싸카매니저는 /gk3d/)  ② 휴지통 그림 문자 → 글자 "삭제"
-   키퍼랩에서 고치면 다시 복사하고 이 두 곳만 다시 바꾸면 됨
+   싸카매니저 3D (GK) 최신판(0.9.28 · 2026-12-17)을 그대로 가져옴 (2026-12-20)
+     장면 줄 · 공 잡기/쳐내기 · 영역·글자 색/모양 · 휴대폰 메뉴 · 화면 비율이 달라도 같은 구도
+     BASE 는 window.GK3D_BASE 가 없으면 assets/gk3d/ (키퍼랩 그대로) · 삭제 버튼은 글자 "삭제"
+   두 곳(키퍼랩 · 싸카매니저)이 같은 파일 — 한쪽에서 고치면 다른 쪽에 그대로 복사
 
    골키퍼 코치가 일지에 그리듯: 고정된 '박스 비스듬히' 시점 위에
    3D 선수·도구를 놓고, 선·번호·텍스트·영역은 2D로 겹쳐 그립니다.
@@ -426,6 +427,9 @@
     roll:       { n: "언더스로우", g: "배급", sp: [0.6, 0], hd: -0.55, la: [-0.6, 0.35], le: -0.35, ra: [-0.25, -0.1], re: -0.15, ll: [-1.1, 0.08], lk: 1.35, rl: [0.25, -0.08], rk: 1.5 },
     kick:       { n: "킥", g: "배급", b: [0, 0, -0.2], sp: [0.12, -0.12], hd: -0.25, la: [-0.85, 1.1], le: -0.35, ra: [0.35, -0.75], re: -0.3, ll: [-0.25, 0.14], lk: 0.5, rl: [0.75, -0.08], rk: 1.45 },
 
+    // 12/29 대표 요청: 스타트 포지션(달려 나가기 직전) · 사이드 발리킥 — 3D 자세는 poses.json (startpos · volley)
+    startpos:   { n: "스타트 포지션", g: "준비·이동", sp: [0.62, 0], hd: -0.5, la: [0.55, 0.2], le: -0.9, ra: [-0.75, -0.2], re: -0.9, ll: [-1.0, 0.1], lk: 1.2, rl: [0.15, -0.1], rk: 1.0 },
+    volley:     { n: "사이드 발리킥", g: "배급", b: [0, 0, 0.35], sp: [0.15, 0.25], hd: -0.2, la: [-0.2, 1.3], le: -0.2, ra: [-0.5, -0.6], re: -0.4, ll: [-0.2, 0.05], lk: 0.35, rl: [-0.6, -1.3], rk: 1.0 },
     // 필드 · 코치
     stand:      { n: "서있기", g: "기본", sp: [0.04, 0], hd: 0, la: [0.04, 0.1], le: -0.2, ra: [0.04, -0.1], re: -0.2, ll: [-0.03, 0.05], lk: 0.07, rl: [-0.03, -0.05], rk: 0.07 },
     jockey:     { n: "수비 자세", g: "기본", b: [0, 0.5, 0], sp: [0.35, 0], hd: -0.32, la: [-0.45, 0.5], le: -0.5, ra: [-0.35, -0.48], re: -0.5, ll: [-0.75, 0.2], lk: 1.2, rl: [-0.3, -0.22], rk: 1.05 },
@@ -436,8 +440,8 @@
     feed:       { n: "공 던져주기", g: "코치", sp: [0.3, 0], hd: -0.25, la: [-0.9, 0.2], le: -0.55, ra: [-0.85, -0.2], re: -0.55, ll: [-0.6, 0.08], lk: 0.65, rl: [0.25, -0.08], rk: 0.38 },
   };
   // 골키퍼 동작 (팔레트 순서)
-  const GK_POSES = ["set_low", "set", "set_high", "sidestep", "run", "catch_high", "catch_mid", "catch_low", "jump", "punch", "dive_low", "dive_mid", "dive_high", "onevone", "kblock", "spread", "gkpass", "kick", "roll", "throw"];
-  const FIELD_POSES = ["stand", "run", "jockey", "gkpass", "shoot", "cross", "header"];
+  const GK_POSES = ["set_low", "set", "set_high", "startpos", "sidestep", "run", "catch_high", "catch_mid", "catch_low", "jump", "punch", "dive_low", "dive_mid", "dive_high", "onevone", "kblock", "spread", "gkpass", "kick", "volley", "roll", "throw"];
+  const FIELD_POSES = ["stand", "startpos", "run", "jockey", "gkpass", "shoot", "cross", "header"];
   const COACH_POSES = ["stand", "point", "feed", "gkpass", "shoot", "run"];
   const POSE_LIST = { gk: GK_POSES, own: FIELD_POSES, opp: FIELD_POSES, coach: COACH_POSES };
   const BASE = { b: [0, 0, 0], sp: [0, 0], hd: 0, la: [0, 0], le: [0, 0], ra: [0, 0], re: [0, 0], ll: [0, 0], lk: 0, rl: [0, 0], rk: 0, air: 0 };
@@ -604,7 +608,7 @@
       state = "loading";
       const img = (src) => new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = BASE + src; });
       Promise.all([
-        fetch(BASE + "model.json").then((r) => r.json()), fetch(BASE + "model.bin").then((r) => r.arrayBuffer()), fetch(BASE + "poses.json").then((r) => r.json()),
+        fetch(BASE + "model.json").then((r) => r.json()), fetch(BASE + "model.bin").then((r) => r.arrayBuffer()), fetch(BASE + "poses.json?v=20261229b").then((r) => r.json()),
         img("body.jpg"), img("body-n.jpg"), img("hair.png"),
       ]).then(([meta, bin, poses, body, bodyN, hair]) => {
         D = { meta, bin, poses, body, bodyN, hair };
@@ -1423,16 +1427,40 @@
 
   /* ---------- 도구 ---------- */
   const EQUIP = {
-    dummy:    { name: "더미", rot: true },
-    cone:     { name: "콘" },
-    marker:   { name: "마커" },
-    bigcone:  { name: "큰콘" },
-    balance:  { name: "밸런스 볼" },
-    pole:     { name: "폴대" },
-    minigoal: { name: "미니골대", rot: true },
-    hurdle:   { name: "허들", rot: true },
-    ladder:   { name: "사다리", rot: true },
+    // 기본 마킹
+    cone:     { name: "콘", g: "mark" },
+    marker:   { name: "마커", g: "mark" },
+    flat:     { name: "플랫 마커", g: "mark" },
+    bigcone:  { name: "큰콘", g: "mark" },
+    ring:     { name: "링(후프)", g: "mark" },
+    stick:    { name: "막대", g: "mark", rot: true },
+    pole:     { name: "폴대", g: "mark" },
+    // 발놀림 · 민첩 · 힘
+    ladder:   { name: "사다리", g: "agile", rot: true },
+    hurdle:   { name: "허들", g: "agile", rot: true },
+    minihurdle: { name: "미니 허들", g: "agile", rot: true },
+    stepbox:  { name: "스텝박스", g: "agile", rot: true },
+    plyobox:  { name: "플라이오 박스", g: "agile", rot: true },
+    band:     { name: "저항밴드", g: "agile", rot: true },
+    sled:     { name: "슬레드", g: "agile", rot: true },
+    // 반응 · 공
+    rebounder: { name: "리바운더", g: "react", rot: true },
+    reactball: { name: "반응볼", g: "react" },
+    medball:  { name: "메디신볼", g: "react" },
+    tennis:   { name: "테니스공", g: "react" },
+    ballbag:  { name: "공 바구니", g: "react" },
+    // 골키퍼 · 다이빙
+    gkdummy:  { name: "키퍼 더미", g: "gk" },
+    dummy:    { name: "더미", g: "gk", rot: true },
+    crashmat: { name: "다이빙 매트", g: "gk", rot: true },
+    balance:  { name: "밸런스 볼", g: "gk" },
+    bar:      { name: "크로스 바", g: "gk", rot: true },
+    target:   { name: "타깃 시트", g: "gk", rot: true },
+    // 골대 · 기타
+    minigoal: { name: "미니골대", g: "etc", rot: true },
+    vest:     { name: "조끼", g: "etc", rot: true },
   };
+  const EQUIP_GROUPS = [["mark", "기본 마킹"], ["agile", "발놀림 · 민첩 · 힘"], ["react", "반응 · 공"], ["gk", "골키퍼 · 다이빙"], ["etc", "골대 · 기타"]];
   const ORANGE = 0xff6a1a, YELLOW = 0xffcf1f, BLUE = 0x2f6fdc, WHITE = 0xf4f4f2;
 
   function mesh(geo, mat, parent, pos) {
@@ -1497,6 +1525,62 @@
         for (let i = 0; i <= 9; i++) { const r = add(g.rail, m, [0, 0.008, (i * L) / 9]); r.scale.set(1, 1, Wd); r.rotation.y = Math.PI / 2; }
         break;
       }
+      case "flat": { const d = add(new T.CylinderGeometry(0.1, 0.1, 0.006, 24), std(YELLOW, 0.5), [0, 0.003, 0]); d.userData.ownGeo = true; break; }
+      case "ring": { const r = add(new T.TorusGeometry(0.35, 0.016, 8, 40), std(0xe5383b, 0.5), [0, 0.016, 0]); r.rotation.x = Math.PI / 2; r.userData.ownGeo = true; break; }
+      case "stick": { const b = add(new T.BoxGeometry(1.0, 0.02, 0.04), std(YELLOW, 0.5), [0, 0.01, 0]); b.userData.ownGeo = true; break; }
+      case "minihurdle": {
+        const m = std(YELLOW, 0.5);
+        [-0.25, 0.25].forEach((x) => { grp.add(stick(V3(x, 0, 0), V3(x, 0.15, 0), 0.012, m)); grp.add(stick(V3(x, 0.005, -0.1), V3(x, 0.005, 0.1), 0.01, m)); });
+        grp.add(stick(V3(-0.25, 0.15, 0), V3(0.25, 0.15, 0), 0.012, m));
+        break;
+      }
+      case "stepbox": { const b = add(new T.BoxGeometry(0.7, 0.2, 0.4), std(0x2b2b2e, 0.6), [0, 0.1, 0]); b.userData.ownGeo = true; const t = add(new T.BoxGeometry(0.68, 0.01, 0.38), std(0x111111, 0.9), [0, 0.205, 0]); t.userData.ownGeo = true; break; }
+      case "plyobox": { const b = add(new T.BoxGeometry(0.75, 0.5, 0.6), std(0xc49a6c, 0.7), [0, 0.25, 0]); b.userData.ownGeo = true; const t = add(new T.BoxGeometry(0.73, 0.012, 0.58), std(0x222222, 0.9), [0, 0.506, 0]); t.userData.ownGeo = true; break; }
+      case "band": { const r = add(new T.TorusGeometry(0.5, 0.012, 6, 48), std(0xe5383b, 0.5), [0, 0.012, 0]); r.rotation.x = Math.PI / 2; r.scale.set(1, 0.18, 1); r.userData.ownGeo = true;
+        [-0.5, 0.5].forEach((x) => { const h = add(new T.CylinderGeometry(0.02, 0.02, 0.14, 10), std(0x151515), [x, 0.02, 0]); h.rotation.x = Math.PI / 2; h.userData.ownGeo = true; }); break; }
+      case "sled": {
+        const m = std(0xd23a2a, 0.5);
+        [-0.25, 0.25].forEach((x) => { const r = add(new T.BoxGeometry(0.06, 0.05, 1.0), std(0x151515), [x, 0.025, 0]); r.userData.ownGeo = true; });
+        const p = add(new T.BoxGeometry(0.56, 0.04, 0.6), m, [0, 0.07, 0]); p.userData.ownGeo = true;
+        grp.add(stick(V3(0, 0.09, 0), V3(0, 0.55, 0), 0.025, std(0xbcbcbc, 0.3)));
+        [0.12, 0.2].forEach((y) => { const w = add(new T.CylinderGeometry(0.2, 0.2, 0.05, 24), std(0x1a1a1a, 0.6), [0, y, 0]); w.userData.ownGeo = true; });
+        break;
+      }
+      case "rebounder": {
+        const m = std(0x151515), net = cached("rebNet", () => new T.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.55 }));
+        const fr = new T.Group(); fr.rotation.x = -0.35; fr.position.set(0, 0.15, 0); grp.add(fr);
+        const W = 0.5, H = 1.0;
+        fr.add(stick(V3(-W, 0, 0), V3(W, 0, 0), 0.02, m), stick(V3(-W, H, 0), V3(W, H, 0), 0.02, m), stick(V3(-W, 0, 0), V3(-W, H, 0), 0.02, m), stick(V3(W, 0, 0), V3(W, H, 0), 0.02, m));
+        const v = []; for (let i = 1; i < 8; i++) { const x = -W + (2 * W * i) / 8, y = (H * i) / 8; v.push(x, 0, 0, x, H, 0, -W, y, 0, W, y, 0); }
+        const geo = new T.BufferGeometry(); geo.setAttribute("position", new T.Float32BufferAttribute(v, 3)); fr.add(new T.LineSegments(geo, net));
+        grp.add(stick(V3(-W, 0, -0.35), V3(-W, 0.15, 0), 0.02, m), stick(V3(W, 0, -0.35), V3(W, 0.15, 0), 0.02, m));
+        break;
+      }
+      case "reactball": { const c = std(YELLOW, 0.5); const b = add(new T.SphereGeometry(0.05, 16, 12), c, [0, 0.09, 0]); b.userData.ownGeo = true;
+        [[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]].forEach((d) => { const k = add(new T.SphereGeometry(0.03, 10, 8), std(0xe5383b, 0.5), [d[0] * 0.05, 0.09 + d[1] * 0.05, d[2] * 0.05]); k.userData.ownGeo = true; }); break; }
+      case "medball": { const b = add(new T.SphereGeometry(0.14, 24, 16), std(0x2a2a2a, 0.8), [0, 0.14, 0]); b.userData.ownGeo = true; const r = add(new T.TorusGeometry(0.141, 0.012, 6, 32), std(0xe5383b, 0.5), [0, 0.14, 0]); r.userData.ownGeo = true; break; }
+      case "tennis": { const b = add(new T.SphereGeometry(0.034, 14, 10), std(0xd7f03a, 0.7), [0, 0.034, 0]); b.userData.ownGeo = true; break; }
+      case "ballbag": { const bag = add(new T.CylinderGeometry(0.3, 0.26, 0.75, 20, 1, true), cached("bagMat", () => new T.MeshStandardMaterial({ color: 0x1b1b1b, roughness: 0.9, transparent: true, opacity: 0.85, side: T.DoubleSide })), [0, 0.375, 0]); bag.userData.ownGeo = true;
+        [[0, 0], [0.12, 0.06], [-0.1, 0.08], [0.02, -0.12]].forEach(([x, z]) => { const b = new T.Mesh(g.ball, ballMat()); b.position.set(x, 0.78, z); b.castShadow = true; grp.add(b); }); break; }
+      case "gkdummy": {
+        const m = std(0xe5383b, 0.55);
+        const body = add(new T.CylinderGeometry(0.22, 0.3, 1.7, 20), m, [0, 0.85, 0]); body.userData.ownGeo = true;
+        const head = add(new T.SphereGeometry(0.22, 20, 14), m, [0, 1.7, 0]); head.userData.ownGeo = true;
+        const base = add(new T.CylinderGeometry(0.34, 0.36, 0.1, 24), std(0x151515), [0, 0.05, 0]); base.userData.ownGeo = true;
+        [-1, 1].forEach((sx) => { const a = add(new T.CylinderGeometry(0.06, 0.06, 0.7, 10), m, [sx * 0.33, 1.3, 0]); a.rotation.z = sx * 0.5; a.userData.ownGeo = true; });
+        break;
+      }
+      case "crashmat": { const b = add(new T.BoxGeometry(2.0, 0.3, 1.4), std(0x2f6fdc, 0.8), [0, 0.15, 0]); b.userData.ownGeo = true; const e = add(new T.BoxGeometry(2.02, 0.06, 1.42), std(0xbcbcbc, 0.8), [0, 0.03, 0]); e.userData.ownGeo = true; break; }
+      case "bar": { const m = std(YELLOW, 0.45), base = std(0x151515);
+        [-1, 1].forEach((sx) => { grp.add(stick(V3(sx, 0, 0), V3(sx, 1.8, 0), 0.025, base)); });
+        grp.add(stick(V3(-1, 1.6, 0), V3(1, 1.6, 0), 0.02, m)); break; }
+      case "target": { const fr = std(0xf6f6f6, 0.3); const W = 0.6, H = 0.8, y0 = 0.25;
+        grp.add(stick(V3(-W, 0, 0), V3(-W, y0 + H, 0), 0.02, fr), stick(V3(W, 0, 0), V3(W, y0 + H, 0), 0.02, fr), stick(V3(-W, y0 + H, 0), V3(W, y0 + H, 0), 0.02, fr));
+        const sheet = add(new T.PlaneGeometry(2 * W, H), cached("tgtSheet", () => new T.MeshStandardMaterial({ color: 0xf2f2f2, roughness: 0.9, side: T.DoubleSide })), [0, y0 + H / 2, 0]); sheet.userData.ownGeo = true;
+        [[-W + 0.15, y0 + H - 0.15], [W - 0.15, y0 + H - 0.15], [-W + 0.15, y0 + 0.15], [W - 0.15, y0 + 0.15]].forEach(([x, y]) => { const h = add(new T.CircleGeometry(0.11, 20), std(0xe5383b, 0.6), [x, y, 0.005]); h.userData.ownGeo = true; });
+        break; }
+      case "vest": { const sh = new T.Shape(); sh.moveTo(-0.22, 0); sh.lineTo(0.22, 0); sh.lineTo(0.22, 0.42); sh.lineTo(0.1, 0.56); sh.lineTo(-0.1, 0.56); sh.lineTo(-0.22, 0.42); sh.closePath();
+        const gv = new T.ExtrudeGeometry(sh, { depth: 0.01, bevelEnabled: false }); const v = add(gv, std(0xb6ff2e, 0.7), [0, 0.012, 0.28]); v.rotation.x = -Math.PI / 2; v.userData.ownGeo = true; break; }
       case "dummy": {
         const m = std(BLUE, 0.5);
         const s = new T.Shape();
@@ -1532,6 +1616,17 @@
   }
 
   // 반투명: 재질을 복제해서 이 아이템에만 적용
+  // 도구 색 바꾸기 (12/29): 도구의 '색 있는 부분'만 고른 색으로 (흰 · 검정 · 회색 부분은 그대로)
+  //  색 있는 부분이 없는 도구(흰 막대 등)는 어둡지 않은 부분 전체를 칠함
+  const EQ_COLORS = ["#ff6a1a", "#ffcf1f", "#c6f432", "#1f9d55", "#4fc3f7", "#2f6fdc", "#7b4fd6", "#ff5fa2", "#c8202f", "#f4f4f2", "#8a8f98", "#1b1b1b"];
+  function tintEquip(root, color) {
+    const hsl = { h: 0, s: 0, l: 0 }, list = [];
+    root.traverse((o) => { if (o.isMesh && o.material && o.material.color) { o.material.color.getHSL(hsl); list.push({ o, s: hsl.s, l: hsl.l }); } });
+    let hit = list.filter((x) => x.s > 0.35 && x.l > 0.12 && x.l < 0.88);
+    if (!hit.length) hit = list.filter((x) => x.l > 0.25);
+    const c = new T.Color(color).getHex();
+    hit.forEach(({ o }) => { o.material = std(c, o.material.roughness != null ? o.material.roughness : 0.6); });
+  }
   function setOpacity(root, op) {
     if (op == null || op >= 0.999) return;
     root.traverse((o) => {
@@ -1558,6 +1653,7 @@
       root.add(b);
     } else {
       root = makeEquip(it.kind);
+      if (it.color) tintEquip(root, it.color);
     }
     setOpacity(root, it.op);
     if (!isPerson(it.kind)) root.scale.setScalar(ITEM_SCALE);
@@ -1647,6 +1743,14 @@
 
   // proj(V3) → [px, py] · u = 화면 크기 기준 단위(px)
   // o: { sel, draft, cam, rigOf(it), hide:Set(id), actors:[{it, rig}] }
+  /* ---------- 보기 방식 (2026-12-28 대표 지시) ----------
+     그림 = 편집 중 멈춘 화면 · PNG · 리포트/계획표에 붙는 장면 → 움직임 안내를 보여 줌
+     영상 = 장면 재생 · 영상(MP4) 저장 → 실제로 움직이니 안내는 숨김
+     안내 = ① 움직임 화살표(공 이동 · 공 곡선 · 공중볼 · 선수 이동 · 선수 곡선) ② 다음 동작 미리보기(복사한 선수의 흐린 앞 자세)
+            ③ 공 위 '잡기/쳐내기' 표시 · 쳐내기 화살표 — 펜 · 일자 선 · 영역 · 글자 · 번호는 설명이라 둘 다 보임 */
+  const MOTION_LINES = new Set(["pass", "passc", "lob", "run", "runc"]);
+  const GUIDE = { image: { motion: true, ghost: true, actTag: true }, video: { motion: false, ghost: false, actTag: false } };
+  const guide = (view) => GUIDE[view === "video" ? "video" : "image"];
   function drawOverlay(g, proj, s, u, o = {}) {
     const sel = o.sel, draft = o.draft;
     const P = (x, z, y = LINE_Y) => proj(V3(x, y, z));
@@ -1665,7 +1769,8 @@
       }
     });
     // 선 (뒤로 보낸 선은 사람보다 먼저 = 선수 아래에 깔림 · 나머지는 사람 위)
-    const lines = draft ? [...(s.lines || []), draft] : s.lines || [];
+    const G = guide(o.view);
+    const lines = (draft ? [...(s.lines || []), draft] : s.lines || []).filter((l) => G.motion || !MOTION_LINES.has(l.type));
     const drawLines = (under) => lines.forEach((l, i) => {
       if (!!l.under !== under) return;
       const pts = linePath(l).map(proj);
@@ -1712,7 +1817,7 @@
     drawLines(true);
     // 사람 · 공 · 도구 (순서 지정 → 먼 쪽부터)
     if (o.cam) {
-      const all = (s.items || []).filter((it) => !(o.hide && o.hide.has(it.id))).map((it) => (isPerson(it.kind) ? { it, rig: o.rigOf(it) } : { it }));
+      const all = (s.items || []).filter((it) => !(o.hide && o.hide.has(it.id)) && (G.ghost || !(it.pid && it.op != null && it.op < 0.999))).map((it) => (isPerson(it.kind) ? { it, rig: o.rigOf(it) } : { it }));
       (o.actors || []).forEach((a) => all.push(a));
       const inv = o.cam.matrixWorldInverse;
       const dz = (f) => (f.rig ? f.rig.B.hips.getWorldPosition(V3()) : V3(f.it.x, 0.3, f.it.z)).applyMatrix4(inv).z;
@@ -1867,7 +1972,7 @@
   const THING_BOX = new WeakMap();
   const thingCache = new Map();
   function thingSprite(it, cam, w, h) {
-    const key = [it.kind, it.x, it.z, it.rot, it.h, ITEM_SCALE, w, h, cam.position.toArray().join(), cam.aspect].join("|");
+    const key = [it.kind, it.color || "", it.x, it.z, it.rot, it.h, ITEM_SCALE, w, h, cam.position.toArray().join(), cam.aspect].join("|"); // 색도 열쇠에 (12/29 색 안 바뀌던 문제)
     if (thingCache.has(key)) return thingCache.get(key);
     if (!thingScene) {
       const sc = new T.Scene();
@@ -2090,6 +2195,8 @@
     const ftb = document.createElement("div");
     ftb.className = "ftb"; ftb.hidden = true;
     stage.appendChild(ftb);
+    // 빈자리가 없으면 메뉴를 경기장 바로 아래에 붙임 (선수를 가리지 않게 · 휴대폰은 거의 늘 여기)
+    const ftbDock = document.createElement("div"); ftbDock.className = "ftb-dock"; stage.after(ftbDock);
 
     let state = normalize({});
     const world = createWorld(state.turf);
@@ -2107,6 +2214,7 @@
     let nextNum = 1;
     let down = null, draft = null;
     let kitOpen = null;       // 선수 색 고르기가 열린 선수 (pid)
+    let ecolOpen = null; // 도구 색 줄 열림 (도구 id)
     let kitScope = "one";     // 색 바꾸기 범위: one 이 선수만 · team 팀 전체
     let rec = null;           // 영상 저장 중 { g, mr, done }
 
@@ -2197,9 +2305,10 @@
       if (over.width !== Math.round(W * dpr)) { over.width = Math.round(W * dpr); over.height = Math.round(H * dpr); }
       og.setTransform(dpr, 0, 0, dpr, 0, 0);
       og.clearRect(0, 0, W, H);
-      drawOverlay(og, proj, state, unit(), { sel: playing ? null : sel, draft: draft && draft.line, cam: camera, w: W, h: H, figScale: (ANGLES[state.angle] || {}).fig, rigOf, hide: playing && playing.hide, actors: playing ? playing.figs : [] });
+      const view = playing || rec ? "video" : "image";
+      drawOverlay(og, proj, state, unit(), { view, sel: playing ? null : sel, draft: draft && draft.line, cam: camera, w: W, h: H, figScale: (ANGLES[state.angle] || {}).fig, rigOf, hide: playing && playing.hide, actors: playing ? playing.figs : [] });
       if (playing && playing.fx && playing.fx.length) drawSaveFx(og);
-      if (!playing) drawActTags(og);
+      if (guide(view).actTag && !playing) drawActTags(og);
       if (draft && draft.zone) {
         const pts = zonePts({ shape: zoneShape, a: draft.zone.a, b: draft.zone.b }).map(([x, z]) => proj(V3(x, 0.01, z)));
         og.beginPath(); pts.forEach(([x, y], k) => og[k ? "lineTo" : "moveTo"](x, y)); og.closePath();
@@ -2654,11 +2763,20 @@
         if (it.kind === "ball") html += B("act", "잡기", "이 장면에서 가장 가까운 선수가 잡음 (다시 누르면 끔)", `data-v="catch" class="${it.act === "catch" ? "on" : ""}"`) + B("act", "쳐내기", "이 장면에서 가장 가까운 선수 손에 맞고 튕김 (다시 누르면 끔)", `data-v="punch" class="${it.act === "punch" ? "on" : ""}"`);
         if (canRotate(it.kind)) html += B("rotL", "⟲", "왼쪽으로 돌리기") + B("rotR", "⟳", "오른쪽으로 돌리기");
         if (person) html += B("mirror", "⇋", "좌우 반전") + B("kit", "색", "유니폼 색 바꾸기 (상의 · 반바지 · 양말)", `class="${kitOpen === (it.pid || it.id) ? "on" : ""}"`);
+        if (!person && it.kind !== "ball") html += B("ecol", "색", "도구 색 바꾸기", `class="${ecolOpen === it.id ? "on" : ""}"`); // 12/29 대표: 도구도 선수처럼 위 메뉴의 [색]
         html += B("front", "⤒ 앞으로", "겹칠 때 맨 앞으로") + B("back", "⤓ 뒤로", "겹칠 때 맨 뒤로");
-        if (canSequence(it.kind)) html += B("copy", "＋ 다음 위치", "같은 선수를 복사해서 다음 순서로 (애니메이션)");
-        if (person || it.kind === "ball") html += B("op", "◐", "투명도 바꾸기");
+        // 12/29 대표: [다음 위치] · [잔상 남기기] 빼고 진하기(%)만 — 움직임은 [+ 장면]으로
+        const opv = Math.round((it.op == null ? 1 : it.op) * 100);
+        if (!(ecolOpen === it.id && !person)) html += `<span class="ftb-br"></span><span class="ftb-name ftb-part">진하기</span>` + [100, 70, 40, 20].map((v) => B("opv", v + "%", `진하기 ${v}%`, `data-v="${v}" class="tg ${opv === v ? "on" : ""}"`)).join("")
+          + `<label class="ftb-range" title="진하기 직접"><input type="range" min="10" max="100" step="5" value="${opv}" data-oprange="1" aria-label="진하기 %" /><span>${opv}%</span></label>`;
         if (it.kind === "ball") html += B("ballH", it.h > 0.3 ? "⬇" : "⬆", it.h > 0.3 ? "땅으로" : "공중으로");
         if (it.step) html += B("unseq", "순서 빼기", "애니메이션 순서에서 빼기");
+        if (!person && it.kind !== "ball" && ecolOpen === it.id) {
+          html += `<span class="ftb-br"></span><span class="ftb-name ftb-part">색</span>`
+            + EQ_COLORS.map((c) => `<button type="button" class="sw ${(it.color || "") === c ? "on" : ""}" data-a="ecolor" data-v="${c}" style="--c:${c}" title="도구 색"></button>`).join("")
+            + `<label class="pk-pick" title="직접 고르기"><input type="color" data-e="1" value="${it.color || "#ff6a1a"}" aria-label="도구 색 직접 고르기" /></label>`
+            + (it.color ? B("ecolorReset", "기본색", "원래 색으로") : "");
+        }
       } else if (sel.t === "line") {
         const l = state.lines[sel.i];
         html += `<span class="ftb-name">선</span>`;
@@ -2708,16 +2826,41 @@
       if (sel.t === "mark") { const m = state.marks[sel.i]; const [x, y] = P2(m.x, m.z); return [x, y - (m.kind === "text" ? unit() * 46 : unit() * 14)]; }
       if (sel.t === "zone") { const pts = zonePts(state.zones[sel.i]).map(([x, z]) => P2(x, z, 0.01)); return [pts.reduce((s, p) => s + p[0], 0) / pts.length, Math.min(...pts.map((p) => p[1]))]; }
     }
+    // 메뉴 자리 (12/29 대표 "선수들이 가려지잖아"): 선수 · 공 · 도구 · 아래 안내 줄과 가장 덜 겹치는 자리를 골라요
+    //  후보 = 고른 것의 위 · 아래 · 오른쪽 · 왼쪽 · 경기장 네 귀퉁이 · 위 가운데 · 아래 가운데 — 고른 것과 겹치면 크게 감점
     function placeToolbar() {
       if (ftb.hidden) return;
       const a = anchorOf(); if (!a) return;
-      const w = ftb.offsetWidth, h = ftb.offsetHeight;
-      const x = Math.min(W - w / 2 - 6, Math.max(w / 2 + 6, a[0]));
-      const y = Math.max(h + 6, a[1] - 10);
-      ftb.style.left = x + "px"; ftb.style.top = y + "px";
+      if (ftb.parentNode !== stage) { stage.appendChild(ftb); ftb.classList.remove("docked"); } // 떠 있는 크기로 먼저 재기
+      ftb.style.transform = "none";
+      const w = ftb.offsetWidth, h = ftb.offsetHeight, M = 8;
+      // 화면 위 자리: 사람은 발 ~ 머리(2.1m) · 공 · 도구는 작은 상자 (그린 것과 같은 카메라로 계산)
+      const boxOf = (it) => {
+        const f = P2(it.x, it.z, 0);
+        if (isPerson(it.kind)) { const t = P2(it.x, it.z, 2.1), hh = Math.max(20, f[1] - t[1]), hw = hh * 0.32; return [f[0] - hw, t[1] - 6, f[0] + hw, f[1] + 6]; }
+        const r = Math.max(10, unit() * 14); return [f[0] - r, f[1] - r, f[0] + r, f[1] + r];
+      };
+      const sb = (sel.t === "item" && boxOf(sel.it)) || [a[0] - 24, a[1] - 24, a[0] + 24, a[1] + 24];
+      const others = state.items.filter((it) => !(sel.t === "item" && it === sel.it)).map(boxOf).filter(Boolean);
+      if (hint && hint.offsetParent) { const r = hint.getBoundingClientRect(), sr = stage.getBoundingClientRect(); others.push([r.left - sr.left, r.top - sr.top, r.right - sr.left, r.bottom - sr.top]); }
+      const cx = (sb[0] + sb[2]) / 2, cy = (sb[1] + sb[3]) / 2;
+      const cands = [[cx - w / 2, sb[1] - h - M], [cx - w / 2, sb[3] + M], [sb[2] + M, cy - h / 2], [sb[0] - w - M, cy - h / 2],
+        [M, M], [W - w - M, M], [W / 2 - w / 2, M], [M, H - h - M], [W - w - M, H - h - M], [W / 2 - w / 2, H - h - M]];
+      const ov = (x, y, b) => Math.max(0, Math.min(x + w, b[2]) - Math.max(x, b[0])) * Math.max(0, Math.min(y + h, b[3]) - Math.max(y, b[1]));
+      let best = null;
+      cands.forEach(([x0, y0], i) => {
+        const x = Math.min(W - w - M, Math.max(M, x0)), y = Math.min(H - h - M, Math.max(M, y0));
+        const sc = ov(x, y, sb) * 1000 + others.reduce((t, b) => t + ov(x, y, b), 0) + Math.hypot(x + w / 2 - cx, y + h / 2 - cy) * 0.15 + i;
+        if (!best || sc < best[2]) best = [x, y, sc];
+      });
+      const clean = best[2] - Math.hypot(best[0] + w / 2 - cx, best[1] + h / 2 - cy) * 0.15 < 12; // 겹침 없음 (후보 순번 점수만)
+      if (!clean || W < 560) { ftbDock.appendChild(ftb); ftb.classList.add("docked"); ftb.style.left = ftb.style.top = ""; return; }
+      ftb.style.left = best[0] + "px"; ftb.style.top = best[1] + "px";
     }
     ftb.addEventListener("pointerdown", (e) => e.stopPropagation());
     ftb.addEventListener("change", (e) => {
+      const ie = e.target.closest("input[type=color][data-e]");
+      if (ie && sel && sel.t === "item") { pushUndo(); update(sel.it, { color: ie.value }); return; }
       const i = e.target.closest("input[type=color][data-p]");
       if (!i || !sel || sel.t !== "item") return;
       pushUndo(); setKit(sel.it, i.dataset.p, i.value);
@@ -2736,6 +2879,9 @@
         else if (a === "kit") { undoS.pop(); kitOpen = kitOpen === (it.pid || it.id) ? null : it.pid || it.id; renderToolbar(); }
         else if (a === "kscope") { undoS.pop(); kitScope = v; renderToolbar(); }
         else if (a === "kc") setKit(it, b.dataset.p, v);
+        else if (a === "ecol") { undoS.pop(); ecolOpen = ecolOpen === it.id ? null : it.id; renderToolbar(); }
+        else if (a === "ecolor") update(it, { color: v });
+        else if (a === "ecolorReset") { delete it.color; rebuildItem(it); renderToolbar(); }
         else if (a === "pkitReset") {
           const g = it.pid || it.id;
           state.items.filter((x) => (x.pid || x.id) === g).forEach((x) => { delete x.kit; });
@@ -2747,6 +2893,7 @@
           overNeeds = true;
         }
         else if (a === "op") update(it, { op: it.op == null || it.op > 0.8 ? 0.45 : it.op > 0.3 ? 0.2 : 1 });
+        else if (a === "opv") update(it, { op: +v >= 100 ? 1 : +v / 100 });
         else if (a === "ballH") update(it, { h: it.h > 0.3 ? 0 : 1.6 });
         else if (a === "act") {
           delete it.pt;
@@ -2794,6 +2941,8 @@
     });
     let typing = false;
     ftb.addEventListener("input", (e) => {
+      const rg = e.target.closest("input[data-oprange]");
+      if (rg && sel && sel.t === "item") { const v = +rg.value; sel.it.op = v >= 100 ? 1 : v / 100; rebuildItem(sel.it); overNeeds = true; const lb = rg.nextElementSibling; if (lb) lb.textContent = v + "%"; return; }
       if (e.target.dataset.f !== "label" || !sel || sel.t !== "mark") return;
       if (!typing) { pushUndo(); typing = true; }
       state.marks[sel.i].label = e.target.value;
@@ -2817,7 +2966,8 @@
         const FRONT_ICON = new Set(["catch_mid", "catch_knee"]); // 정수리가 보이는 정면 모습으로 보여줌
         body = POSE_LIST[tab].map((id) => `<button type="button" class="pi" data-pose="${id}" title="${POSES[id].n}"><img src="${figureIcon(tab, id, 112, FRONT_ICON.has(id) ? -0.28 : 0.55, state.kits)}" alt="" width="56" height="56" /><span>${POSES[id].n}</span></button>`).join("");
       } else if (tab === "gear") {
-        body = GEAR.map((k) => `<button type="button" class="pi" data-gear="${k}" title="${KIND_NAME[k]}"><img src="${equipIcon(k)}" alt="" width="56" height="56" /><span>${KIND_NAME[k]}</span></button>`).join("");
+        const gb = (k) => `<button type="button" class="pi" data-gear="${k}" title="${KIND_NAME[k]}"><img src="${equipIcon(k)}" alt="" width="56" height="56" /><span>${KIND_NAME[k]}</span></button>`;
+        body = gb("ball") + EQUIP_GROUPS.map(([gid, gname]) => `<p class="pal-group">${gname}</p>` + Object.keys(EQUIP).filter((k) => EQUIP[k].g === gid).map(gb).join("")).join(""); // 훈련 도구 묶음 (12/28)
       } else if (tab === "line") {
         body = Object.entries(LINE_TYPES).map(([k, v]) => `<button type="button" class="pi pi-line" data-line="${k}" title="${v.name}"><svg viewBox="0 0 24 24" width="40" height="40">${LINE_ICON[k]}</svg><span>${v.name}</span></button>`).join("")
           + `<p class="pal-note">빨간 실선 = 공 · 노란 점선 = 선수 움직임 (그은 뒤 색·모양을 바꿀 수 있어요)</p>`;
