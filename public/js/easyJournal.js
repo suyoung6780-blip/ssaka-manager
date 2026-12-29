@@ -65,6 +65,7 @@ export function mountEasy(el, form, o) {
       { id: 'inj', q: '지금 얼마나 아파요?', sub: '안 아프면 0 그대로 두고 다음으로' },
       ...(+form.querySelector('[name=injury]:checked')?.value > 0 || form.querySelector('[name=hurt]:checked')?.value ? [{ id: 'part', q: '어디가 아파요?', sub: '눌러서 고르거나 직접 적어요' }] : []),
       ...(form.querySelector('[data-rpe-box]')?.hidden ? [] : [{ id: 'rpe', q: `오늘 ${kindNow() === 'match' ? '경기' : '훈련'}, 얼마나 힘들었어요?` }]),
+      ...(has('bodysend') && !restOn ? [{ id: 'bodysend', q: '자각도를 먼저 제출해요', sub: '일지는 지금 이어서 써도, 나중에 써도 돼요' }] : []),
     ];
     if (restOn) { // 쉰 날: 아픈 정도 · 어디가 아픈지만 더 묻고 끝
       return [...out.filter((s) => ['kind', 'rest', 'cond', 'sleep', 'inj', 'part'].includes(s.id)), { id: 'send', q: '다 썼어요! 확인하고 보내요' }];
@@ -226,7 +227,10 @@ export function mountEasy(el, form, o) {
     el.prepend(top); el.append(nav);
     drawSwitch();
     const saved = ss.get(POS(o.date)); steps = build();
-    const at = steps.findIndex((s) => s.id === saved);
+    let at = steps.findIndex((s) => s.id === saved);
+    // 자각도를 이미 냈으면 몸 상태 장은 건너뛰고 일지 첫 장부터
+    const BODY = ['kind', 'rest', 'cond', 'sleep', 'well', 'sleepq', 'hurt', 'inj', 'part', 'rpe', 'bodysend'];
+    if (o.bodySubmitted && !o.submitted && (at < 0 || BODY.includes(steps[at]?.id))) { const j = steps.findIndex((s) => !BODY.includes(s.id)); if (j >= 0) at = j; }
     show(at >= 0 ? at : o.submitted ? steps.length - 1 : kindPicked ? 1 : 0);
   };
   const stop = (remember) => {

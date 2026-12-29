@@ -63,13 +63,13 @@ async function makeExcel(from, to) {
 
   const nameOf = (uid) => players.find((p) => p.id === uid);
   // 0) 설문지 응답: 구글 설문 응답 시트와 같은 모양 (제출한 기록을 제출 시각 순으로)
-  const tsOf = (l) => (l.submittedAt?.toDate ? l.submittedAt.toDate() : l.updatedAt?.toDate ? l.updatedAt.toDate() : null);
+  const tsOf = (l) => (l.bodySubmittedAt?.toDate ? l.bodySubmittedAt.toDate() : l.submittedAt?.toDate ? l.submittedAt.toDate() : l.updatedAt?.toDate ? l.updatedAt.toDate() : null); // 자각도를 먼저 냈으면 그 시각
   const fmtTs = (d) => {
     if (!d) return '';
     const h = d.getHours(); const ap = h < 12 ? '오전' : '오후'; const h12 = h % 12 || 12;
     return `${d.getFullYear()}. ${d.getMonth() + 1}. ${d.getDate()} ${ap} ${h12}:${String(d.getMinutes()).padStart(2, '0')}:${String(d.getSeconds()).padStart(2, '0')}`;
   };
-  const resp = logs.filter((l) => l.submitted).sort((a, b) => (tsOf(a)?.getTime() || 0) - (tsOf(b)?.getTime() || 0) || a.date.localeCompare(b.date));
+  const resp = logs.filter((l) => l.submitted || l.bodySubmitted).sort((a, b) => (tsOf(a)?.getTime() || 0) - (tsOf(b)?.getTime() || 0) || a.date.localeCompare(b.date));
   const withBody = resp.some((l) => l.height || l.weight);
   const head = ['타임스탬프', '이름', '수면시간', '수면질 체크', '운동강도', '운동시간', '불참 사유', ...(withBody ? ['키(cm)', '몸무게(kg)'] : [])];
   const rows = resp.map((l) => {
