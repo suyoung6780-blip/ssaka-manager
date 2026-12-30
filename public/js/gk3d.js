@@ -36,7 +36,7 @@ export function viewSess(box, s) {
 }
 export const sceneTag = (sc) => (sc?.kind === 'gk3d' ? '<span class="gk3d-tag">3D (GK)</span>' : '');
 
-const VER = '20261230a'; // 키퍼랩 택티컬을 바꿔 올릴 때마다 같이 올림 (브라우저에 남은 예전 파일 대신 새 파일)
+const VER = '20261230b'; // 키퍼랩 택티컬을 바꿔 올릴 때마다 같이 올림 (브라우저에 남은 예전 파일 대신 새 파일)
 const THREE_URL = 'https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js';
 let loading = null;
 const script = (src) => new Promise((ok, no) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => no(new Error('3D 엔진을 불러오지 못했어요')); document.head.appendChild(s); });

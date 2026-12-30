@@ -2247,6 +2247,8 @@ export function createPad(container, initial, { editable = true, motion = false,
       return;
     }
     if (sel < 0) return;
+    const AR = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+    if (AR && !mod) { e.preventDefault(); nudge(AR[0], AR[1], e.shiftKey); return; }
     if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); del(); return; }
     if (e.key === '+' || e.key === '=') { e.preventDefault(); resizeSel(1); }
     else if (e.key === '-' || e.key === '_') { e.preventDefault(); resizeSel(-1); }
@@ -2397,6 +2399,93 @@ export function createPad(container, initial, { editable = true, motion = false,
     loupe.hidden = false;
   }
   function hideLoupe() { if (loupe) loupe.hidden = true; }
+
+  // ───────── 2026-12-30 키퍼랩과 같은 동작: 방향키로 옮기기 · 스마트 가이드(끌 때 줄 맞춤 · 같은 간격 · 0.5m 간격) ─────────
+  const GUIDE_K = ['player', 'ball', 'cone', 'marker', 'gmarker', 'pole', 'hurdle', 'ladder', 'gymball', 'bosu'];
+  const GC = '#ffd23f';
+  const pxPer = () => { const m = world.getScreenCTM(); return m ? Math.hypot(m.a, m.b) || 1 : 1; };
+  const isVert = () => /matrix\(0 -1/.test(world.getAttribute('transform') || '');
+  // 화면 방향(오른쪽 · 위) → 경기장 방향 (세로 경기장이면 돌아가 있음)
+  const screenDir = (sx, sy) => { const m = world.getScreenCTM(); if (!m) return [sx, sy]; const i = m.inverse(); const vx = i.a * sx + i.c * sy, vy = i.b * sx + i.d * sy; const L = Math.hypot(vx, vy) || 1; return [vx / L, vy / L]; };
+  const syncArrows = (it) => {
+    const pos = posAt(scene)[it.id]; if (!pos) return;
+    data.items.forEach((a) => { if (a.k !== 'arrow' || a.who !== it.id) return; if ((a.from || 0) === scene) { a.x1 = pos[0]; a.y1 = pos[1]; } if ((a.from || 0) === scene - 1) { a.x2 = pos[0]; a.y2 = pos[1]; } });
+  };
+  let nudgeT = 0;
+  const nudge = (sx, sy, big) => {
+    const list = selected(); if (!list.length) return;
+    const now = performance.now(); if (now - nudgeT > 700) snapshot(); nudgeT = now; // 0.7초 안 연달아 누른 건 되돌리기 한 번
+    const [ux, uy] = screenDir(sx, sy), d = big ? 1 : 0.2, dx = ux * d, dy = uy * d;
+    const pos = posAt(scene);
+    list.forEach((m) => {
+      if (scene > 0 && MOVABLE.includes(m.k) && pos[m.id] && (m.from || 0) < scene + 1) {
+        const old = data.steps[scene - 1][m.id] || pos[m.id];
+        data.steps[scene - 1][m.id] = [round(pos[m.id][0] + dx), round(pos[m.id][1] + dy), ...(old.length > 2 ? old.slice(2) : [])];
+      } else if (scene > 0 && (m.from || 0) < scene) return; // 앞 장면에서 온 화살표 · 영역은 그대로 (끌기와 같음)
+      else if (m.k === 'arrow') { m.x1 = round(m.x1 + dx); m.y1 = round(m.y1 + dy); m.x2 = round(m.x2 + dx); m.y2 = round(m.y2 + dy); if (m.cx != null) { m.cx = round(m.cx + dx); m.cy = round(m.cy + dy); } if (m.via) m.via = m.via.map((v) => ({ x: round(v.x + dx), y: round(v.y + dy) })); }
+      else if (m.k === 'vision' && m.who) return;
+      else if (m.x != null) { m.x = round(m.x + dx); m.y = round(m.y + dy); }
+      if (MOVABLE.includes(m.k)) syncArrows(m);
+    });
+    render();
+  };
+  // 끌 때 붙기: c = 끌고 있는 자리 · skip = 같이 움직이는 것들
+  const smartSnap = (c, skip) => {
+    const ppu = pxPer(), tol = 10 / ppu, pos = posAt(scene), G = [];
+    const others = data.items.filter((o) => GUIDE_K.includes(o.k) && visIn(o, scene) && pos[o.id] && !skip.has(o)).map((o) => ({ x: pos[o.id][0], y: pos[o.id][1] }));
+    let x = c.x, y = c.y, ax = null, ay = null;
+    // ① 같은 세로줄(x) ② 같은 가로줄(y)
+    for (const o of others) { const d = Math.abs(o.x - c.x); if (d < tol && (!ax || d < ax.d)) ax = { d, o }; }
+    for (const o of others) { const d = Math.abs(o.y - c.y); if (d < tol && (!ay || d < ay.d)) ay = { d, o }; }
+    if (ax) x = ax.o.x; if (ay) y = ay.o.y;
+    // ③ 같은 간격 (바깥 · 가운데) — 줄 맞춤이 먼저
+    const eq = (axis) => {
+      const A1 = axis === 'x' ? 'x' : 'y', A2 = axis === 'x' ? 'y' : 'x', cur = axis === 'x' ? x : y, row = axis === 'x' ? y : x;
+      let best = null;
+      for (let i = 0; i < others.length; i++) for (let j = 0; j < others.length; j++) {
+        if (i === j) continue; const A = others[i], B = others[j];
+        if (Math.abs(A[A2] - B[A2]) > tol * 1.6 || Math.abs(B[A1] - A[A1]) <= 0.8) continue;
+        const rowV = (A[A2] + B[A2]) / 2; if (Math.abs(row - rowV) > tol * 1.5) continue;
+        [[B[A1] + (B[A1] - A[A1]), 'out'], [(A[A1] + B[A1]) / 2, 'mid']].forEach(([t, kind]) => { const d = Math.abs(cur - t); if (d < tol && (!best || d < best.d)) best = { d, t, A, B, kind }; });
+      }
+      return best;
+    };
+    let ex = !ax ? eq('x') : null, ey = !ay ? eq('y') : null;
+    if (ex) x = ex.t; if (ey) y = ey.t;
+    const P = (px, py) => ({ x: px, y: py });
+    const seg = (a, b, dash) => G.push({ a, b, dash });
+    const lab = (a, b) => G.push({ lab: `${(Math.round(Math.hypot(b.x - a.x, b.y - a.y) * 10) / 10)}m`, at: P((a.x + b.x) / 2, (a.y + b.y) / 2) });
+    const me = () => P(x, y);
+    const ext = (a, b) => { const L = Math.hypot(b.x - a.x, b.y - a.y) || 1, ux = (b.x - a.x) / L, uy = (b.y - a.y) / L; return [P(a.x - ux * 1.2, a.y - uy * 1.2), P(b.x + ux * 1.2, b.y + uy * 1.2)]; };
+    if (ax) seg(...ext(ax.o, me()), true);
+    if (ay) seg(...ext(ay.o, me()), true);
+    [ex, ey].forEach((q) => { if (!q) return; if (q.kind === 'mid') { seg(q.A, me()); seg(me(), q.B); lab(q.A, me()); lab(me(), q.B); } else { seg(q.A, q.B); seg(q.B, me()); lab(q.A, q.B); lab(q.B, me()); } });
+    // ④ 정확한 간격: 줄에 붙었는데 같은 간격이 안 걸렸으면 가장 가까운 이웃과 0.5m 단위
+    const exact = (lineAx, axis) => {
+      if (!lineAx) return;
+      const A1 = axis, A2 = axis === 'x' ? 'y' : 'x', cur = axis === 'x' ? x : y, rowV = axis === 'x' ? y : x;
+      let nb = null; for (const o of others) { if (Math.abs(o[A2] - rowV) > 0.05) continue; const d = Math.abs(o[A1] - cur); if (d > 0.01 && (!nb || d < nb.d)) nb = { d, o }; }
+      if (!nb) return; const sgn = Math.sign(cur - nb.o[A1]), r = Math.round(nb.d * 2) / 2;
+      if (r > 0 && Math.abs(nb.d - r) * ppu < 7) { const v = nb.o[A1] + sgn * r; if (axis === 'x') x = v; else y = v; seg(nb.o, me()); lab(nb.o, me()); }
+    };
+    if (!ex) exact(ay, 'x'); if (!ey) exact(ax, 'y');
+    return { x: round(x), y: round(y), G };
+  };
+  const drawGuides = (G) => {
+    if (!G?.length) return;
+    const ppu = pxPer(), g = el('g', { class: 'pad-guides', 'pointer-events': 'none' }, world), vert = isVert();
+    G.forEach((q) => {
+      if (q.lab) {
+        const fs = 11 / ppu, w = (q.lab.length * 6.6 + 8) / ppu, h = 16 / ppu;
+        const t = el('g', { transform: `translate(${q.at.x} ${q.at.y})${vert ? ' rotate(90)' : ''}` }, g);
+        el('rect', { x: -w / 2, y: -h / 2, width: w, height: h, rx: 3 / ppu, fill: 'rgba(0,0,0,.6)' }, t);
+        const tx = el('text', { x: 0, y: fs * 0.36, 'font-size': fs, 'font-weight': 700, 'text-anchor': 'middle', fill: GC }, t); tx.textContent = q.lab;
+        return;
+      }
+      const ln = (stroke, sw) => el('line', { x1: q.a.x, y1: q.a.y, x2: q.b.x, y2: q.b.y, stroke, 'stroke-width': sw, 'vector-effect': 'non-scaling-stroke', ...(q.dash ? { 'stroke-dasharray': '6 5' } : {}) }, g);
+      ln('rgba(0,0,0,.5)', 3); ln(GC, 1.6);
+    });
+  };
 
   let lastTap = { t: 0, id: null };
   svg.addEventListener('pointerdown', (e) => {
@@ -2586,8 +2675,14 @@ export function createPad(container, initial, { editable = true, motion = false,
       return;
     }
     const { it, start, orig, handle } = drag;
-    const dx = p.x - start.x;
-    const dy = p.y - start.y;
+    let dx = p.x - start.x;
+    let dy = p.y - start.y;
+    drag.guides = null;
+    if (!handle && !drag.creating && GUIDE_K.includes(it.k) && orig?.x != null && !(e.metaKey || e.altKey)) {
+      const skip = new Set([it, ...(drag.group || []).map((q) => q.m)]);
+      const r = smartSnap({ x: orig.x + dx, y: orig.y + dy }, skip);
+      dx = r.x - orig.x; dy = r.y - orig.y; drag.guides = r.G;
+    }
     if (drag.stepMove) {
       const keepC = (id, xy) => { const old = data.steps[scene - 1][id]; data.steps[scene - 1][id] = old?.length > 2 ? [...xy, ...old.slice(2)] : xy; };
       keepC(it.id, [round(orig.x + dx), round(orig.y + dy)]);
@@ -2623,6 +2718,7 @@ export function createPad(container, initial, { editable = true, motion = false,
       });
     }
     render();
+    drawGuides(drag.guides);
   });
 
   const end = () => {
