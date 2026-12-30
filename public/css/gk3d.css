@@ -203,3 +203,9 @@ body.gk3d-full .float-social, body.gk3d-full .to-top { display: none; }
   .gk3d .ftb textarea { width: 140px; max-height: 64px; }
   .gk3d .pal-row .pal-note { display: none; }
 }
+
+/* 2026-12-30 키퍼랩과 같게 (12/29 키퍼랩 규칙이 빠져 있던 것): 선수 · 도구 메뉴가 선수를 가리지 않게 — 빈자리가 없으면 경기장 바로 아래에 붙음 · 진하기 % 막대 */
+.gk3d .ftb .ftb-range { display: inline-flex; align-items: center; gap: 6px; padding: 0 8px; font-size: 12px; color: var(--k-mute-2, #9aa1a8); }
+.gk3d .ftb .ftb-range input { width: 90px; accent-color: #fff; }
+.gk3d .ftb-dock { position: relative; }
+.gk3d .ftb.docked, .gk3d .ftb.docked:has(.ftb-br) { position: static !important; left: auto !important; top: auto !important; transform: none; width: 100%; max-width: none; flex-wrap: wrap; justify-content: flex-start; white-space: normal; row-gap: 4px; border-radius: 0; border-left: 0; border-right: 0; box-shadow: none; }
