@@ -28,7 +28,8 @@
     cam.updateProjectionMatrix();
   }
   const r2 = (n) => Math.round(n * 100) / 100;
-  let FIG_RES = Math.min(window.devicePixelRatio || 1, 2); // 선수 그림 픽셀 배율 (저장할 때 잠깐 올림)
+  let FIG_RES = Math.min(window.devicePixelRatio || 1, 2);
+  let ACTIVE_STAGE = null; // 12/30 방향키: 마지막으로 누른 작전판만 움직임 // 선수 그림 픽셀 배율 (저장할 때 잠깐 올림)
   const uid = () => Math.random().toString(36).slice(2, 9);
 
   /* ---------- 경기장 범위 · 시점 ---------- */
@@ -2344,6 +2345,7 @@
       drawOverlay(og, proj, state, unit(), { view, sel: playing ? null : sel, draft: draft && draft.line, cam: camera, w: W, h: H, figScale: (ANGLES[state.angle] || {}).fig, rigOf, hide: playing && playing.hide, actors: playing ? playing.figs : [] });
       if (playing && playing.fx && playing.fx.length) drawSaveFx(og);
       if (guide(view).actTag && !playing) drawActTags(og);
+      drawGuides(og);
       if (draft && draft.zone) {
         const pts = zonePts({ shape: zoneShape, a: draft.zone.a, b: draft.zone.b }).map(([x, z]) => proj(V3(x, 0.01, z)));
         og.beginPath(); pts.forEach(([x, y], k) => og[k ? "lineTo" : "moveTo"](x, y)); og.closePath();
@@ -2440,7 +2442,8 @@
     }
     new ResizeObserver(() => resize()).observe(stage);
     window.addEventListener("resize", () => resize());
-    let EXS = null; // 저장용 픽셀 배율 — loop 가 첫 프레임에 drawOver 를 바로 부르므로 loop 보다 먼저 만들어야 함
+    let EXS = null;
+    let guides = []; // 12/30 스마트 가이드 (끌 때 줄 맞춤 · 같은 간격 안내선) — loop 첫 프레임의 drawOver 가 쓰므로 loop 앞에 // 저장용 픽셀 배율 — loop 가 첫 프레임에 drawOver 를 바로 부르므로 loop 보다 먼저 만들어야 함
     (function loop() {
       requestAnimationFrame(loop);
       // 페이지가 숨겨졌다 보이거나 창 크기가 바뀌면 다시 맞춤
@@ -2602,16 +2605,96 @@
 
     /* ----- 선택 ----- */
     function select(s) {
-      sel = s;
+      sel = s; if (s) ACTIVE_STAGE = stage;
       renderToolbar();
       overNeeds = true;
       if (s && s.t === "item") syncPalette();
     }
     const selItem = () => (sel && sel.t === "item" ? sel.it : null);
 
+    /* ----- 12/30 스마트 가이드 (키노트 · PPT 처럼) -----
+       끄는 선수가 다른 선수와 ① 세로줄(x) ② 가로줄(z)이 맞거나 ③ 두 선수와 간격이 같아지면 → 그 자리에 착 붙고 노란 안내선 */
+    function smartSnap(it, x, z) {
+      const others = state.items.filter((o) => o !== it && o.x != null && o.z != null);
+      if (!others.length) return [x, z];
+      const a0 = proj(V3(x, 0, z)), a1 = proj(V3(x + 1, 0, z)), a2 = proj(V3(x, 0, z + 1));
+      const ppm = Math.max(6, Math.min(Math.hypot(a1[0] - a0[0], a1[1] - a0[1]), Math.hypot(a2[0] - a0[0], a2[1] - a0[1])));
+      const thr = 10 / ppm; // 화면 10px 안이면 붙음
+      let bx = null, bz = null;
+      const take = (cur, v, info, best) => (Math.abs(v - cur) < thr && (!best || Math.abs(v - cur) < Math.abs(best.v - cur)) ? { v, ...info } : best);
+      others.forEach((o) => { bx = take(x, o.x, { k: "al", o }, bx); bz = take(z, o.z, { k: "al", o }, bz); });
+      // 같은 간격: 같은 줄(가로 · 세로)에 있는 두 선수 A · B 와 간격이 같아지는 자리
+      // 같은 간격 (12/30 넓힘): 같은 줄의 두 선수 A · B 에 대해 바깥(B + (B − A)) · 가운데((A + B) / 2) 모두
+      const row = thr * 1.6;
+      for (let i = 0; i < others.length; i++) for (let j = 0; j < others.length; j++) {
+        if (i === j) continue; const A = others[i], B = others[j];
+        if (Math.abs(A.z - B.z) < row && Math.abs(z - (A.z + B.z) / 2) < row * 1.5 && Math.abs(B.x - A.x) > 0.8) {
+          if (!bx || bx.k !== "al") bx = take(x, 2 * B.x - A.x, { k: "eq", pts: [A, B, null] }, bx);
+          if (i < j && (!bx || bx.k !== "al")) bx = take(x, (A.x + B.x) / 2, { k: "eq", pts: [A, null, B] }, bx);
+        }
+        if (Math.abs(A.x - B.x) < row && Math.abs(x - (A.x + B.x) / 2) < row * 1.5 && Math.abs(B.z - A.z) > 0.8) {
+          if (!bz || bz.k !== "al") bz = take(z, 2 * B.z - A.z, { k: "eq", pts: [A, B, null] }, bz);
+          if (i < j && (!bz || bz.k !== "al")) bz = take(z, (A.z + B.z) / 2, { k: "eq", pts: [A, null, B] }, bz);
+        }
+      }
+      if (bx) x = bx.v; if (bz) z = bz.v;
+      // 12/30 정확한 간격: 같은 줄에 붙었는데 간격 맞춤이 안 걸렸으면 → 가장 가까운 이웃과 거리를 0.5m 단위로 (예: 콘 5.0m 간격)
+      const meter = (ax, q) => { if (!q || q.k !== "al") return null; const other = ax === "x" ? "z" : "x", cur = ax === "x" ? x : z;
+        const row = others.filter((o) => Math.abs(o[other] - (ax === "x" ? z : x)) < thr * 1.6); if (!row.length) return null;
+        const nb = row.reduce((m, o) => (Math.abs(o[ax] - cur) < Math.abs(m[ax] - cur) ? o : m)); const dd = cur - nb[ax], r = Math.round(Math.abs(dd) * 2) / 2;
+        if (r >= 0.5 && Math.abs(Math.abs(dd) - r) * ppm < 7) return { v: nb[ax] + Math.sign(dd) * r, nb }; return { v: cur, nb }; };
+      if (!bx) { const m = meter("x", bz); if (m) { x = m.v; guides.push({ t: "dist", a: [m.nb.x, m.nb.z], b: [x, z] }); } }
+      if (!bz) { const m = meter("z", bx); if (m) { z = m.v; guides.push({ t: "dist", a: [m.nb.x, m.nb.z], b: [x, z] }); } }
+      if (bx && bx.k === "al") guides.push({ t: "line", a: [x, Math.min(z, bx.o.z) - 1.2], b: [x, Math.max(z, bx.o.z) + 1.2] });
+      if (bz && bz.k === "al") guides.push({ t: "line", a: [Math.min(x, bz.o.x) - 1.2, z], b: [Math.max(x, bz.o.x) + 1.2, z] });
+      [bx, bz].forEach((q) => { if (q && q.k === "eq") guides.push({ t: "eq", pts: q.pts.map((o) => (o ? [o.x, o.z] : [x, z])) }); });
+      return clampXZ(x, z);
+    }
+    function drawGuides(g) {
+      if (!guides.length) return;
+      const P = (p) => proj(V3(p[0], 0.03, p[1]));
+      g.save(); g.lineWidth = 1.6; g.strokeStyle = "#ffd23f"; g.fillStyle = "#ffd23f"; g.shadowColor = "rgba(0,0,0,.5)"; g.shadowBlur = 3;
+      guides.forEach((q) => {
+        if (q.t === "line") { const a = P(q.a), b = P(q.b); g.setLineDash([6, 5]); g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.stroke(); g.setLineDash([]); }
+        else if (q.t === "dist") { const A = P(q.a), B = P(q.b), m = Math.hypot(q.b[0] - q.a[0], q.b[1] - q.a[1]);
+          g.beginPath(); g.moveTo(A[0], A[1]); g.lineTo(B[0], B[1]); g.stroke(); [A, B].forEach(([cx, cy]) => { g.beginPath(); g.arc(cx, cy, 2.5, 0, 7); g.fill(); });
+          const lab = m.toFixed(1) + "m", mx = (A[0] + B[0]) / 2, my = (A[1] + B[1]) / 2 - 9; g.font = "700 11px system-ui"; g.textAlign = "center"; g.textBaseline = "middle"; const tw = g.measureText(lab).width + 10;
+          g.shadowBlur = 0; g.fillStyle = "rgba(0,0,0,.72)"; g.fillRect(mx - tw / 2, my - 8, tw, 16); g.fillStyle = "#ffd23f"; g.fillText(lab, mx, my); g.shadowBlur = 3; }
+        else { // 같은 간격: 두 칸에 실제 거리(m)
+          const W3 = q.pts, S = W3.map(P);
+          [[0, 1], [1, 2]].forEach(([i, j]) => { const p = S[i], r = S[j], m = Math.hypot(W3[j][0] - W3[i][0], W3[j][1] - W3[i][1]);
+            g.beginPath(); g.moveTo(p[0], p[1]); g.lineTo(r[0], r[1]); g.stroke();
+            [p, r].forEach(([cx, cy]) => { g.beginPath(); g.arc(cx, cy, 2.5, 0, 7); g.fill(); });
+            const lab = m.toFixed(1) + "m", mx = (p[0] + r[0]) / 2, my = (p[1] + r[1]) / 2 - 9;
+            g.font = "700 11px system-ui"; g.textAlign = "center"; g.textBaseline = "middle"; const tw = g.measureText(lab).width + 10;
+            g.shadowBlur = 0; g.fillStyle = "rgba(0,0,0,.72)"; g.fillRect(mx - tw / 2, my - 8, tw, 16); g.fillStyle = "#ffd23f"; g.fillText(lab, mx, my); g.shadowBlur = 3; });
+        }
+      });
+      g.restore();
+    }
+    // 방향키: 고른 선수 · 공 · 번호 · 글 · 선 · 영역을 화면 방향대로 조금씩 (Shift = 크게)
+    let lastArrow = 0;
+    document.addEventListener("keydown", (e) => {
+      if (!/^Arrow(Left|Right|Up|Down)$/.test(e.key) || !sel || playing || ACTIVE_STAGE !== stage || !stage.isConnected || !stage.offsetParent) return;
+      const t = e.target; if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+      e.preventDefault();
+      const now = Date.now(); if (now - lastArrow > 700) pushUndo(); lastArrow = now;
+      const fw = camera.getWorldDirection(V3()); fw.y = 0; if (fw.lengthSq() < 1e-6) fw.set(0, 0, -1); fw.normalize();
+      const rt = [-fw.z, fw.x], st = e.shiftKey ? 1.0 : 0.2;
+      const [ux, uz] = { ArrowRight: rt, ArrowLeft: [-rt[0], -rt[1]], ArrowUp: [fw.x, fw.z], ArrowDown: [-fw.x, -fw.z] }[e.key];
+      const dx = ux * st, dz = uz * st, sh = (p) => { p[0] = r2(p[0] + dx); p[1] = r2(p[1] + dz); };
+      if (sel.t === "item") { const it = sel.it; [it.x, it.z] = clampXZ(it.x + dx, it.z + dz); const o = findObj(it.id); if (o) o.position.set(it.x, 0, it.z); }
+      else if (sel.t === "mark") { const m = state.marks[sel.i]; m.x = r2(m.x + dx); m.z = r2(m.z + dz); }
+      else if (sel.t === "line") { const l = state.lines[sel.i]; l.pts.forEach(sh); if (l.c) sh(l.c); }
+      else if (sel.t === "zone") { sh(state.zones[sel.i].a); sh(state.zones[sel.i].b); }
+      else return;
+      dirty(); renderToolbar();
+    });
+
     /* ----- 포인터 ----- */
     stage.addEventListener("pointerdown", (e) => {
       if (e.button !== 0 || playing || e.target.closest(".ftb")) return;
+      ACTIVE_STAGE = stage;
       const [px, py] = local(e);
       const g = groundAtPx(px, py);
       if (!g) return;
@@ -2671,6 +2754,7 @@
       const d = down.drag; if (!d) return;
       if (d.t === "item") {
         [d.it.x, d.it.z] = clampXZ(g[0] + d.off[0], g[1] + d.off[1]);
+        guides = []; if (!e.altKey && !e.metaKey) [d.it.x, d.it.z] = smartSnap(d.it, d.it.x, d.it.z); // ⌘ · ⌥ 누르면 자유롭게
         const o = findObj(d.it.id); if (o) o.position.set(d.it.x, 0, d.it.z);
         dirty();
       } else {
@@ -2685,6 +2769,7 @@
     const up = () => {
       if (!down) return;
       const d = down; down = null;
+      if (guides.length) { guides = []; overNeeds = true; }
       if (draft && draft.line) {
         const l = draft.line; draft = null;
         const a = l.pts[0], b = l.pts[l.pts.length - 1];
